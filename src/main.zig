@@ -7,7 +7,7 @@ const c = @cImport({
 
 const TB_OK = c.TB_OK;
 
-pub const Error = error{
+pub const TermboxError = error{
     Err,
     NeedMore,
     InitAlready,
@@ -32,31 +32,31 @@ pub const Error = error{
     CapCollision,
 };
 
-fn tbToError(tb: c_int) Error {
+fn tbToError(tb: c_int) TermboxError {
     std.debug.assert(tb != TB_OK);
     return switch (tb) {
-        c.TB_ERR => Error.Err,
-        c.TB_ERR_NEED_MORE => Error.NeedMore,
-        c.TB_ERR_INIT_ALREADY => Error.InitAlready,
-        c.TB_ERR_INIT_OPEN => Error.InitOpen,
-        c.TB_ERR_MEM => Error.Mem,
-        c.TB_ERR_NO_EVENT => Error.NoEvent,
-        c.TB_ERR_NO_TERM => Error.NoTerm,
-        c.TB_ERR_NOT_INIT => Error.NotInit,
-        c.TB_ERR_OUT_OF_BOUNDS => Error.OutOfBounds,
-        c.TB_ERR_READ => Error.Read,
-        c.TB_ERR_RESIZE_IOCTL => Error.ResizeIoctl,
-        c.TB_ERR_RESIZE_PIPE => Error.ResizePipe,
-        c.TB_ERR_RESIZE_SIGACTION => Error.ResizeSigaction,
-        c.TB_ERR_POLL => Error.Poll,
-        c.TB_ERR_TCGETATTR => Error.Tcgetattr,
-        c.TB_ERR_TCSETATTR => Error.Tcsetattr,
-        c.TB_ERR_UNSUPPORTED_TERM => Error.UnsupportedTerm,
-        c.TB_ERR_RESIZE_WRITE => Error.ResizeWrite,
-        c.TB_ERR_RESIZE_POLL => Error.ResizePoll,
-        c.TB_ERR_RESIZE_READ => Error.ResizeRead,
-        c.TB_ERR_RESIZE_SSCANF => Error.ResizeSscanf,
-        c.TB_ERR_CAP_COLLISION => Error.CapCollision,
+        c.TB_ERR => TermboxError.Err,
+        c.TB_ERR_NEED_MORE => TermboxError.NeedMore,
+        c.TB_ERR_INIT_ALREADY => TermboxError.InitAlready,
+        c.TB_ERR_INIT_OPEN => TermboxError.InitOpen,
+        c.TB_ERR_MEM => TermboxError.Mem,
+        c.TB_ERR_NO_EVENT => TermboxError.NoEvent,
+        c.TB_ERR_NO_TERM => TermboxError.NoTerm,
+        c.TB_ERR_NOT_INIT => TermboxError.NotInit,
+        c.TB_ERR_OUT_OF_BOUNDS => TermboxError.OutOfBounds,
+        c.TB_ERR_READ => TermboxError.Read,
+        c.TB_ERR_RESIZE_IOCTL => TermboxError.ResizeIoctl,
+        c.TB_ERR_RESIZE_PIPE => TermboxError.ResizePipe,
+        c.TB_ERR_RESIZE_SIGACTION => TermboxError.ResizeSigaction,
+        c.TB_ERR_POLL => TermboxError.Poll,
+        c.TB_ERR_TCGETATTR => TermboxError.Tcgetattr,
+        c.TB_ERR_TCSETATTR => TermboxError.Tcsetattr,
+        c.TB_ERR_UNSUPPORTED_TERM => TermboxError.UnsupportedTerm,
+        c.TB_ERR_RESIZE_WRITE => TermboxError.ResizeWrite,
+        c.TB_ERR_RESIZE_POLL => TermboxError.ResizePoll,
+        c.TB_ERR_RESIZE_READ => TermboxError.ResizeRead,
+        c.TB_ERR_RESIZE_SSCANF => TermboxError.ResizeSscanf,
+        c.TB_ERR_CAP_COLLISION => TermboxError.CapCollision,
         else => unreachable,
     };
 }
@@ -74,6 +74,38 @@ pub const OutputMode = enum(u8) {
     m256 = c.TB_OUTPUT_256,
     m216 = c.TB_OUTPUT_216,
     grayscale = c.TB_OUTPUT_GRAYSCALE,
+};
+
+pub const AttributeSet = struct {
+    pub const Attribute = enum(c.uintattr_t) {
+        default = c.TB_DEFAULT,
+        black = c.TB_BLACK,
+        red = c.TB_RED,
+        green = c.TB_GREEN,
+        yellow = c.TB_YELLOW,
+        blue = c.TB_BLUE,
+        magenta = c.TB_MAGENTA,
+        cyan = c.TB_CYAN,
+        white = c.TB_WHITE,
+        bold = c.TB_BOLD,
+        underline = c.TB_UNDERLINE,
+        reverse = c.TB_REVERSE,
+        italic = c.TB_ITALIC,
+        blink = c.TB_BLINK,
+        hi_black = c.TB_HI_BLACK,
+        bright = c.TB_BRIGHT,
+        dim = c.TB_DIM,
+    };
+
+    back: c.uintattr_t,
+
+    pub fn init(attr: Attribute) AttributeSet {
+        return .{ .back = @intFromEnum(attr) };
+    }
+
+    pub fn add(self: AttributeSet, attr: Attribute) AttributeSet {
+        return .{ .back = self.back | @intFromEnum(attr) };
+    }
 };
 
 pub const Event = struct {
@@ -179,21 +211,21 @@ pub const Event = struct {
     y: i32,
 };
 
-pub fn init() Error!void {
+pub fn init() !void {
     const rv = c.tb_init();
     if (rv != TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn shutdown() Error!void {
+pub fn shutdown() !void {
     const rv = c.tb_shutdown();
     if (rv != TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn width() Error!i32 {
+pub fn width() !i32 {
     const w = c.tb_width();
     if (w < 0) {
         return tbToError(w);
@@ -201,7 +233,7 @@ pub fn width() Error!i32 {
     return @intCast(w);
 }
 
-pub fn height() Error!i32 {
+pub fn height() !i32 {
     const h = c.tb_height();
     if (h < 0) {
         return tbToError(h);
@@ -209,35 +241,42 @@ pub fn height() Error!i32 {
     return @intCast(h);
 }
 
-pub fn clear() Error!void {
+pub fn clear() !void {
     const rv = c.tb_clear();
     if (rv != TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn present() Error!void {
+pub fn present() !void {
     const rv = c.tb_present();
     if (rv != TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn setCursor(cx: i32, cy: i32) Error!void {
+pub fn setCursor(cx: i32, cy: i32) !void {
     const rv = c.tb_set_cursor(cx, cy);
     if (rv != TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn hideCursor() Error!void {
+pub fn hideCursor() !void {
     const rv = c.tb_hide_cursor();
     if (rv != TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn peekEvent(timeout_ms: i32) Error!Event {
+pub fn setCell(x: i32, y: i32, ch: u32, fg: AttributeSet, bg: AttributeSet) !void {
+    const rv = c.tb_set_cell(x, y, ch, fg.back, bg.back);
+    if (rv != TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn peekEvent(timeout_ms: i32) !Event {
     var tb_event: c.tb_event = undefined;
     const rv = c.tb_peek_event(&tb_event, timeout_ms);
     if (rv != TB_OK) {
@@ -256,7 +295,7 @@ pub fn peekEvent(timeout_ms: i32) Error!Event {
     return event;
 }
 
-pub fn pollEvent() Error!Event {
+pub fn pollEvent() !Event {
     var tb_event: c.tb_event = undefined;
     const rv = c.tb_poll_event(&tb_event);
     if (rv != TB_OK) {
@@ -275,8 +314,30 @@ pub fn pollEvent() Error!Event {
     return event;
 }
 
+pub fn print(x: i32, y: i32, fg: AttributeSet, bg: AttributeSet, str: [:0]const u8) !void {
+    const rv = c.tb_print(x, y, fg.back, bg.back, str);
+    if (rv != TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn printf(
+    x: i32,
+    y: i32,
+    fg: AttributeSet,
+    bg: AttributeSet,
+    comptime fmt: []const u8,
+    args: anytype,
+) !void {
+    var buf: [c.TB_OPT_PRINTF_BUF]u8 = undefined;
+    const str = try std.fmt.bufPrintZ(&buf, fmt, args);
+    try print(x, y, fg, bg, str);
+}
+
 test "functionality" {
     try init();
+    try printf(3, 4, AttributeSet.init(.red), AttributeSet.init(.default), "hello {s}!", .{"username"});
+    try present();
     _ = try pollEvent();
     try shutdown();
 }
