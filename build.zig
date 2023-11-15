@@ -4,6 +4,9 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const termbox2 = b.addModule("termbox2", .{ .source_file = std.Build.LazyPath.relative("src/termbox2.zig") });
+    _ = termbox2;
+
     const lib = b.addStaticLibrary(.{
         .name = "termbox2-zig",
         .root_source_file = .{ .path = "src/termbox2.zig" },
