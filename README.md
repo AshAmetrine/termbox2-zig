@@ -3,7 +3,7 @@
 Zig bindings for [termbox2](https://github.com/termbox/termbox2).
 
 ## Usage
-Add the this project to your `build.zig.zon`, for example:
+Add the project to your `build.zig.zon`, for example:
 ```
 .{
     .name = "projectname",
