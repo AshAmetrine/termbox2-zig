@@ -5,9 +5,8 @@ const c = @cImport({
     @cInclude("termbox2.h");
 });
 
-const TB_OK = c.TB_OK;
-
 pub const TermboxError = error{
+    Ok,
     Err,
     NeedMore,
     InitAlready,
@@ -33,8 +32,8 @@ pub const TermboxError = error{
 };
 
 fn tbToError(tb: c_int) TermboxError {
-    std.debug.assert(tb != TB_OK);
     return switch (tb) {
+        c.TB_OK => TermboxError.Ok,
         c.TB_ERR => TermboxError.Err,
         c.TB_ERR_NEED_MORE => TermboxError.NeedMore,
         c.TB_ERR_INIT_ALREADY => TermboxError.InitAlready,
@@ -58,6 +57,34 @@ fn tbToError(tb: c_int) TermboxError {
         c.TB_ERR_RESIZE_SSCANF => TermboxError.ResizeSscanf,
         c.TB_ERR_CAP_COLLISION => TermboxError.CapCollision,
         else => unreachable,
+    };
+}
+
+fn errorToTB(err: TermboxError) c_int {
+    return switch (err) {
+        TermboxError.Ok => c.TB_OK,
+        TermboxError.Err => c.TB_ERR,
+        TermboxError.NeedMore => c.TB_ERR_NEED_MORE,
+        TermboxError.InitAlready => c.TB_ERR_INIT_ALREADY,
+        TermboxError.InitOpen => c.TB_ERR_INIT_OPEN,
+        TermboxError.Mem => c.TB_ERR_MEM,
+        TermboxError.NoEvent => c.TB_ERR_NO_EVENT,
+        TermboxError.NoTerm => c.TB_ERR_NO_TERM,
+        TermboxError.NotInit => c.TB_ERR_NOT_INIT,
+        TermboxError.OutOfBounds => c.TB_ERR_OUT_OF_BOUNDS,
+        TermboxError.Read => c.TB_ERR_READ,
+        TermboxError.ResizeIoctl => c.TB_ERR_RESIZE_IOCTL,
+        TermboxError.ResizePipe => c.TB_ERR_RESIZE_PIPE,
+        TermboxError.ResizeSigaction => c.TB_ERR_RESIZE_SIGACTION,
+        TermboxError.Poll => c.TB_ERR_POLL,
+        TermboxError.Tcgetattr => c.TB_ERR_TCGETATTR,
+        TermboxError.Tcsetattr => c.TB_ERR_TCSETATTR,
+        TermboxError.UnsupportedTerm => c.TB_ERR_UNSUPPORTED_TERM,
+        TermboxError.ResizeWrite => c.TB_ERR_RESIZE_WRITE,
+        TermboxError.ResizePoll => c.TB_ERR_RESIZE_POLL,
+        TermboxError.ResizeRead => c.TB_ERR_RESIZE_READ,
+        TermboxError.ResizeSscanf => c.TB_ERR_RESIZE_SSCANF,
+        TermboxError.CapCollision => c.TB_ERR_CAP_COLLISION,
     };
 }
 
@@ -209,18 +236,61 @@ pub const Event = struct {
     h: i32,
     x: i32,
     y: i32,
+
+    fn toTB(self: *Event) c.tb_event {
+        return c.tb_event{
+            .type = @intFromEnum(self.kind),
+            .mod = @intFromEnum(self.mod),
+            .key = @intFromEnum(self.key),
+            .ch = self.ch,
+            .w = self.w,
+            .h = self.h,
+            .x = self.x,
+            .y = self.y,
+        };
+    }
 };
+
+pub const FuncType = enum(u8) {
+    extract_pre = c.TB_FUNC_EXTRACT_PRE,
+    extract_post = c.TB_FUNC_EXTRACT_POST,
+};
+
+pub const Func = *const fn (*Event, *usize) void;
+
+pub const Cell = c.tb_cell;
 
 pub fn init() !void {
     const rv = c.tb_init();
-    if (rv != TB_OK) {
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn initFile(path: [:0]const u8) !void {
+    const rv = c.tb_init_file(path);
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn initFD(fd: c_int) !void {
+    const rv = c.tb_init_fd(fd);
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn initRWFD(rfd: c_int, wfd: c_int) !void {
+    const rv = c.tb_init_rwfd(rfd, wfd);
+    if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
 pub fn shutdown() !void {
     const rv = c.tb_shutdown();
-    if (rv != TB_OK) {
+    if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
@@ -243,82 +313,132 @@ pub fn height() !i32 {
 
 pub fn clear() !void {
     const rv = c.tb_clear();
-    if (rv != TB_OK) {
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn setClearAttrs(fg: AttributeSet, bg: AttributeSet) !void {
+    const rv = c.tb_set_clear_attrs(fg.back, bg.back);
+    if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
 pub fn present() !void {
     const rv = c.tb_present();
-    if (rv != TB_OK) {
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn invalidate() !void {
+    const rv = c.tb_invalidate();
+    if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
 pub fn setCursor(cx: i32, cy: i32) !void {
     const rv = c.tb_set_cursor(cx, cy);
-    if (rv != TB_OK) {
+    if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
 pub fn hideCursor() !void {
     const rv = c.tb_hide_cursor();
-    if (rv != TB_OK) {
+    if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
 pub fn setCell(x: i32, y: i32, ch: u32, fg: AttributeSet, bg: AttributeSet) !void {
     const rv = c.tb_set_cell(x, y, ch, fg.back, bg.back);
-    if (rv != TB_OK) {
+    if (rv != c.TB_OK) {
         return tbToError(rv);
     }
+}
+
+pub fn setCellEX(x: i32, y: i32, ch: []u32, fg: AttributeSet, bg: AttributeSet) !void {
+    const rv = c.tb_set_cell_ex(x, y, ch.ptr, ch.len, fg.back, bg.back);
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn extendCell(x: i32, y: i32, ch: u32) !void {
+    const rv = c.tb_extend_cell(x, y, ch);
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn setInputMode(mode: InputMode) !void {
+    const rv = c.tb_set_input_mode(@intFromEnum(mode));
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn setOutputMode(mode: OutputMode) !void {
+    const rv = c.tb_set_output_mode(@intFromEnum(mode));
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+fn convertEvent(tb_event: *c.tb_event) Event {
+    return .{
+        .kind = @enumFromInt(tb_event.type),
+        .mod = @enumFromInt(tb_event.mod),
+        .key = @enumFromInt(tb_event.key),
+        .ch = tb_event.ch,
+        .w = tb_event.w,
+        .h = tb_event.h,
+        .x = tb_event.x,
+        .y = tb_event.y,
+    };
 }
 
 pub fn peekEvent(timeout_ms: i32) !Event {
     var tb_event: c.tb_event = undefined;
     const rv = c.tb_peek_event(&tb_event, timeout_ms);
-    if (rv != TB_OK) {
+    if (rv != c.TB_OK) {
         return tbToError(rv);
     }
-    const event = Event{
-        .kind = @enumFromInt(tb_event.type),
-        .mod = @enumFromInt(tb_event.mod),
-        .key = @enumFromInt(tb_event.key),
-        .ch = tb_event.ch,
-        .w = tb_event.w,
-        .h = tb_event.h,
-        .x = tb_event.x,
-        .y = tb_event.y,
-    };
-    return event;
+    return convertEvent(&tb_event);
 }
 
 pub fn pollEvent() !Event {
     var tb_event: c.tb_event = undefined;
     const rv = c.tb_poll_event(&tb_event);
-    if (rv != TB_OK) {
+    if (rv != c.TB_OK) {
         return tbToError(rv);
     }
-    const event = Event{
-        .kind = @enumFromInt(tb_event.type),
-        .mod = @enumFromInt(tb_event.mod),
-        .key = @enumFromInt(tb_event.key),
-        .ch = tb_event.ch,
-        .w = tb_event.w,
-        .h = tb_event.h,
-        .x = tb_event.x,
-        .y = tb_event.y,
-    };
-    return event;
+    return convertEvent(&tb_event);
 }
 
-pub fn print(x: i32, y: i32, fg: AttributeSet, bg: AttributeSet, str: [:0]const u8) !void {
-    const rv = c.tb_print(x, y, fg.back, bg.back, str);
-    if (rv != TB_OK) {
+pub fn getFDs() !struct { tty_fd: c_int, resize_fd: c_int } {
+    var tty_fd: c_int = undefined;
+    var resize_fd: c_int = undefined;
+    const rv = c.tb_get_fds(&tty_fd, &resize_fd);
+    if (rv != c.TB_OK) {
         return tbToError(rv);
     }
+    return .{
+        .tty_fd = tty_fd,
+        .resize_fd = resize_fd,
+    };
+}
+
+pub fn print(x: i32, y: i32, fg: AttributeSet, bg: AttributeSet, str: [:0]const u8) !usize {
+    var w: usize = undefined;
+    const rv = c.tb_print_ex(x, y, fg.back, bg.back, &w, str);
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+    return w;
 }
 
 pub fn printf(
@@ -328,16 +448,124 @@ pub fn printf(
     bg: AttributeSet,
     comptime fmt: []const u8,
     args: anytype,
-) !void {
+) !usize {
     var buf: [c.TB_OPT_PRINTF_BUF]u8 = undefined;
     const str = try std.fmt.bufPrintZ(&buf, fmt, args);
-    try print(x, y, fg, bg, str);
+    return try print(x, y, fg, bg, str);
 }
 
-test "functionality" {
-    try init();
-    try printf(3, 4, AttributeSet.init(.red), AttributeSet.init(.default), "hello {s}!", .{"username"});
-    try present();
-    _ = try pollEvent();
-    try shutdown();
+pub fn send(buf: []const u8) !void {
+    const rv = c.tb_send(buf.ptr, buf.len);
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn sendf(comptime fmt: []const u8, args: anytype) !void {
+    var buf: [c.TB_OPT_PRINTF_BUF]u8 = undefined;
+    const raw = try std.fmt.bufPrint(&buf, fmt, args);
+    return try send(raw);
+}
+
+var extract_pre_func: ?Func = null;
+var extract_post_func: ?Func = null;
+const Callback = *const fn (tb_event: [*c]c.tb_event, size: [*c]usize) callconv(.C) c_int;
+
+fn extract_pre_callback(tb_event: [*c]c.tb_event, size: [*c]usize) callconv(.C) c_int {
+    if (extract_pre_func) |func| {
+        var event: Event = undefined;
+        func(&event, size);
+        tb_event.* = event.toTB();
+    }
+    return c.TB_OK;
+}
+fn extract_post_callback(tb_event: [*c]c.tb_event, size: [*c]usize) callconv(.C) c_int {
+    if (extract_post_func) |func| {
+        var event: Event = undefined;
+        func(&event, size);
+        tb_event.* = event.toTB();
+    }
+    return c.TB_OK;
+}
+
+pub fn setFunc(func_type: FuncType, func: ?Func) !void {
+    switch (func_type) {
+        .extract_pre => extract_pre_func = func,
+        .extract_post => extract_post_func = func,
+    }
+    const rv = c.tb_set_func(@intFromEnum(func_type), if (func == null) null else switch (func_type) {
+        .extract_pre => extract_pre_callback,
+        .extract_post => extract_post_callback,
+    });
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+}
+
+pub fn utf8CharLength(ch: u8) i32 {
+    return c.tb_utf8_char_length(ch);
+}
+
+pub fn utf8CharToUnicode(ch: [*]const u8) !struct { ch: u32, len: i32 } {
+    var out: u32 = undefined;
+    const rv = c.tb_utf8_char_to_unicode(&out, ch);
+    if (rv < 0) {
+        return tbToError(rv);
+    }
+    return .{
+        .ch = out,
+        .len = rv,
+    };
+}
+
+pub fn utf8UnicodeToChar(out: [*]u8, ch: u32) i32 {
+    const rv = c.tb_utf8_unicode_to_char(out, ch);
+    return rv;
+}
+
+pub fn lastErrno() c_int {
+    const rv = c.tb_last_errno();
+    return rv;
+}
+
+pub fn strError(err: TermboxError) [*:0]const u8 {
+    const tb = errorToTB(err);
+    const rv = c.tb_strerror(tb);
+    return rv;
+}
+
+pub fn cellBuffer() !?[]Cell {
+    const rv = c.tb_cell_buffer();
+    if (rv == null) {
+        return null;
+    }
+    const len: usize = @intCast(try width() * try height());
+    const slice = rv[0..len];
+    return slice;
+}
+
+pub fn hasTruecolor() bool {
+    const rv = c.tb_has_truecolor();
+    return if (rv == 0) false else true;
+}
+
+pub fn hasEgc() bool {
+    const rv = c.tb_has_egc();
+    return if (rv == 0) false else true;
+}
+
+pub fn attrWidth() i32 {
+    const rv = c.tb_attr_width();
+    return rv;
+}
+
+pub fn version() [*:0]const u8 {
+    const rv = c.tb_version();
+    return rv;
+}
+
+test "require" {
+    comptime {
+        std.testing.refAllDecls(@This());
+    }
 }
