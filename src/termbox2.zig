@@ -171,8 +171,16 @@ pub const AttributeSet = struct {
         return .{ .back = @intFromEnum(attr) };
     }
 
+    pub fn initRaw(raw: c.uintattr_t) AttributeSet {
+        return .{ .back = raw };
+    }
+
     pub fn add(self: AttributeSet, attr: Attribute) AttributeSet {
         return .{ .back = self.back | @intFromEnum(attr) };
+    }
+
+    pub fn addRaw(self: AttributeSet, raw: c.uintattr_t) AttributeSet {
+        return .{ .back = self.back | raw };
     }
 };
 
@@ -183,12 +191,24 @@ pub const Event = struct {
         mouse = c.TB_EVENT_MOUSE,
     };
 
-    pub const Mod = enum(u8) {
-        none = 0,
-        alt = c.TB_MOD_ALT,
-        ctrl = c.TB_MOD_CTRL,
-        shift = c.TB_MOD_SHIFT,
-        motion = c.TB_MOD_MOTION,
+    pub const Mod = struct {
+        pub const Kind = enum(u8) {
+            none = 0,
+            alt = c.TB_MOD_ALT,
+            ctrl = c.TB_MOD_CTRL,
+            shift = c.TB_MOD_SHIFT,
+            motion = c.TB_MOD_MOTION,
+        };
+
+        back: u8,
+
+        pub fn check(self: Mod, kinds: anytype) bool {
+            var val: u8 = 0;
+            inline for (kinds) |kind| {
+                val |= @intFromEnum(kind);
+            }
+            return self.back == val;
+        }
     };
 
     pub const Key = enum(u16) {
@@ -281,7 +301,7 @@ pub const Event = struct {
     fn fromTB(tb_event: *c.tb_event) Event {
         return .{
             .kind = @enumFromInt(tb_event.type),
-            .mod = @enumFromInt(tb_event.mod),
+            .mod = .{ .back = tb_event.mod },
             .key = @enumFromInt(tb_event.key),
             .ch = tb_event.ch,
             .w = tb_event.w,
@@ -294,7 +314,7 @@ pub const Event = struct {
     fn toTB(self: *Event) c.tb_event {
         return c.tb_event{
             .type = @intFromEnum(self.kind),
-            .mod = @intFromEnum(self.mod),
+            .mod = self.mod.back,
             .key = @intFromEnum(self.key),
             .ch = self.ch,
             .w = self.w,
@@ -428,8 +448,12 @@ pub fn extendCell(x: i32, y: i32, ch: u32) !void {
     }
 }
 
-pub fn setInputMode(mode: InputMode) !void {
-    const rv = c.tb_set_input_mode(@intFromEnum(mode));
+pub fn setInputMode(modes: anytype) !void {
+    var val: u8 = 0;
+    inline for (modes) |mode| {
+        val |= @intFromEnum(mode);
+    }
+    const rv = c.tb_set_input_mode(val);
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
