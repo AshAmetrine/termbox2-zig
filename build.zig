@@ -5,18 +5,10 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
 
     const build_options = b.addOptions();
-    if (b.option(i32, "attr_w", "integer width of fg and bg attributes")) |val| {
-        build_options.addOption(i32, "attr_w", val);
-    }
-    if (b.option(bool, "egc", "enable extended grapheme cluster support")) |val| {
-        build_options.addOption(bool, "egc", val);
-    }
-    if (b.option(usize, "printf_buf", "buffer size for printf operations")) |val| {
-        build_options.addOption(usize, "printf_buf", val);
-    }
-    if (b.option(usize, "read_buf", "buffer size for tty reads")) |val| {
-        build_options.addOption(usize, "read_buf", val);
-    }
+    build_options.addOption(i32, "attr_w", b.option(i32, "attr_w", "integer width of fg and bg attributes") orelse 0);
+    build_options.addOption(bool, "egc", b.option(bool, "egc", "enable extended grapheme cluster support") orelse false);
+    build_options.addOption(usize, "printf_buf", b.option(usize, "printf_buf", "buffer size for printf operations") orelse 0);
+    build_options.addOption(usize, "read_buf", b.option(usize, "read_buf", "buffer size for tty reads") orelse 0);
 
     const build_options_dep = build_options.createModule();
     const termbox2 = b.addModule("termbox2", .{

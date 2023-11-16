@@ -2,17 +2,17 @@ const std = @import("std");
 const opts = @import("build_options");
 const c = @cImport({
     @cDefine("TB_IMPL", {});
-    if (@hasField(opts, "attr_w")) {
-        @cDefine("TB_OPT_ATTR_W", opts.attr_w);
+    if (opts.attr_w != 0) {
+        @cDefine("TB_OPT_ATTR_W", std.fmt.comptimePrint("{}", .{opts.attr_w}));
     }
-    if (@hasField(opts, "egc")) {
-        @cDefine("TB_OPT_EGC", opts.egc);
+    if (opts.egc) {
+        @cDefine("TB_OPT_EGC", {});
     }
-    if (@hasField(opts, "printf_buf")) {
-        @cDefine("TB_OPT_PRINTF_BUF", opts.printf_buf);
+    if (opts.printf_buf != 0) {
+        @cDefine("TB_OPT_PRINTF_BUF", std.fmt.comptimePrint("{}", .{opts.printf_buf}));
     }
-    if (@hasField(opts, "read_buf")) {
-        @cDefine("TB_OPT_PRINTF_BUF", opts.read_buf);
+    if (opts.read_buf != 0) {
+        @cDefine("TB_OPT_READ_BUF", std.fmt.comptimePrint("{}", .{opts.read_buf}));
     }
     @cInclude("termbox2.h");
 });
@@ -144,7 +144,7 @@ pub const AttributeSet = struct {
         strikeout = c.TB_STRIKEOUT,
         underline_2 = c.TB_UNDERLINE_2,
         overline = c.TB_OVERLINE,
-        invisible = c.TB_INVISBLE,
+        invisible = c.TB_INVISIBLE,
     } else enum(c.uintattr_t) {
         default = c.TB_DEFAULT,
         black = c.TB_BLACK,
