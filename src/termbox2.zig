@@ -1,6 +1,19 @@
 const std = @import("std");
+const opts = @import("build_options");
 const c = @cImport({
     @cDefine("TB_IMPL", {});
+    if (@hasField(opts, "attr_w")) {
+        @cDefine("TB_OPT_ATTR_W", opts.attr_w);
+    }
+    if (@hasField(opts, "egc")) {
+        @cDefine("TB_OPT_EGC", opts.egc);
+    }
+    if (@hasField(opts, "printf_buf")) {
+        @cDefine("TB_OPT_PRINTF_BUF", opts.printf_buf);
+    }
+    if (@hasField(opts, "read_buf")) {
+        @cDefine("TB_OPT_PRINTF_BUF", opts.read_buf);
+    }
     @cInclude("termbox2.h");
 });
 
@@ -94,7 +107,14 @@ pub const InputMode = enum(u8) {
     mouse = c.TB_INPUT_MOUSE,
 };
 
-pub const OutputMode = enum(u8) {
+pub const OutputMode = if (c.TB_OPT_ATTR_W >= 32) enum(u8) {
+    current = c.TB_OUTPUT_CURRENT,
+    normal = c.TB_OUTPUT_NORMAL,
+    m256 = c.TB_OUTPUT_256,
+    m216 = c.TB_OUTPUT_216,
+    grayscale = c.TB_OUTPUT_GRAYSCALE,
+    truecolor = c.TB_OUTPUT_TRUECOLOR,
+} else enum(u8) {
     current = c.TB_OUTPUT_CURRENT,
     normal = c.TB_OUTPUT_NORMAL,
     m256 = c.TB_OUTPUT_256,
@@ -103,7 +123,29 @@ pub const OutputMode = enum(u8) {
 };
 
 pub const AttributeSet = struct {
-    pub const Attribute = enum(c.uintattr_t) {
+    pub const Attribute = if (c.TB_OPT_ATTR_W == 64) enum(c.uintattr_t) {
+        default = c.TB_DEFAULT,
+        black = c.TB_BLACK,
+        red = c.TB_RED,
+        green = c.TB_GREEN,
+        yellow = c.TB_YELLOW,
+        blue = c.TB_BLUE,
+        magenta = c.TB_MAGENTA,
+        cyan = c.TB_CYAN,
+        white = c.TB_WHITE,
+        bold = c.TB_BOLD,
+        underline = c.TB_UNDERLINE,
+        reverse = c.TB_REVERSE,
+        italic = c.TB_ITALIC,
+        blink = c.TB_BLINK,
+        hi_black = c.TB_HI_BLACK,
+        bright = c.TB_BRIGHT,
+        dim = c.TB_DIM,
+        strikeout = c.TB_STRIKEOUT,
+        underline_2 = c.TB_UNDERLINE_2,
+        overline = c.TB_OVERLINE,
+        invisible = c.TB_INVISBLE,
+    } else enum(c.uintattr_t) {
         default = c.TB_DEFAULT,
         black = c.TB_BLACK,
         red = c.TB_RED,
@@ -235,6 +277,19 @@ pub const Event = struct {
     h: i32,
     x: i32,
     y: i32,
+
+    fn fromTB(tb_event: *c.tb_event) Event {
+        return .{
+            .kind = @enumFromInt(tb_event.type),
+            .mod = @enumFromInt(tb_event.mod),
+            .key = @enumFromInt(tb_event.key),
+            .ch = tb_event.ch,
+            .w = tb_event.w,
+            .h = tb_event.h,
+            .x = tb_event.x,
+            .y = tb_event.y,
+        };
+    }
 
     fn toTB(self: *Event) c.tb_event {
         return c.tb_event{
@@ -387,26 +442,13 @@ pub fn setOutputMode(mode: OutputMode) !void {
     }
 }
 
-fn convertEvent(tb_event: *c.tb_event) Event {
-    return .{
-        .kind = @enumFromInt(tb_event.type),
-        .mod = @enumFromInt(tb_event.mod),
-        .key = @enumFromInt(tb_event.key),
-        .ch = tb_event.ch,
-        .w = tb_event.w,
-        .h = tb_event.h,
-        .x = tb_event.x,
-        .y = tb_event.y,
-    };
-}
-
 pub fn peekEvent(timeout_ms: i32) !Event {
     var tb_event: c.tb_event = undefined;
     const rv = c.tb_peek_event(&tb_event, timeout_ms);
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
-    return convertEvent(&tb_event);
+    return Event.fromTB(&tb_event);
 }
 
 pub fn pollEvent() !Event {
@@ -415,7 +457,7 @@ pub fn pollEvent() !Event {
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
-    return convertEvent(&tb_event);
+    return Event.fromTB(&tb_event);
 }
 
 pub fn getFDs() !struct { tty_fd: c_int, resize_fd: c_int } {
@@ -478,6 +520,7 @@ fn extract_pre_callback(tb_event: [*c]c.tb_event, size: [*c]usize) callconv(.C) 
     }
     return c.TB_OK;
 }
+
 fn extract_post_callback(tb_event: [*c]c.tb_event, size: [*c]usize) callconv(.C) c_int {
     if (extract_post_func) |func| {
         var event: Event = undefined;
