@@ -4,9 +4,6 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const termbox2 = b.addModule("termbox2", .{ .source_file = .{ .path = "src/termbox2.zig" } });
-    _ = termbox2;
-
     const build_options = b.addOptions();
     if (b.option(i32, "attr_w", "integer width of fg and bg attributes")) |val| {
         build_options.addOption(i32, "attr_w", val);
@@ -21,6 +18,15 @@ pub fn build(b: *std.Build) void {
         build_options.addOption(usize, "read_buf", val);
     }
 
+    const build_options_dep = build_options.createModule();
+    const termbox2 = b.addModule("termbox2", .{
+        .source_file = .{ .path = "src/termbox2.zig" },
+        .dependencies = &.{
+            .{ .name = "build_options", .module = build_options_dep },
+        },
+    });
+    _ = termbox2;
+
     const lib = b.addStaticLibrary(.{
         .name = "termbox2-zig",
         .root_source_file = .{ .path = "src/termbox2.zig" },
@@ -28,7 +34,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
-    lib.addOptions("build_options", build_options);
+    lib.addModule("build_options", build_options_dep);
     lib.linkLibC();
     lib.addIncludePath(.{ .path = "include" });
     b.installArtifact(lib);
@@ -39,7 +45,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
-    main_tests.addOptions("build_options", build_options);
+    main_tests.addModule("build_options", build_options_dep);
     main_tests.linkLibC();
     main_tests.addIncludePath(.{ .path = "include" });
     const run_main_tests = b.addRunArtifact(main_tests);
