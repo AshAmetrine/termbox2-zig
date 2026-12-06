@@ -104,22 +104,42 @@ pub const OutputMode = if (c.TB_OPT_ATTR_W >= 32) enum(u8) {
 };
 
 pub const AttributeSet = struct {
-    pub const Attribute = if (c.TB_OPT_ATTR_W == 64) enum(c.uintattr_t) {
-        default = c.TB_DEFAULT,
-        black = c.TB_BLACK,
-        red = c.TB_RED,
-        green = c.TB_GREEN,
-        yellow = c.TB_YELLOW,
-        blue = c.TB_BLUE,
-        magenta = c.TB_MAGENTA,
-        cyan = c.TB_CYAN,
-        white = c.TB_WHITE,
+    /// Use named colors in `.normal` mode, `.indexed` in `.m256`,
+    /// and `.rgb` in `.truecolor`. `.default` works in every mode.\
+    /// Use `.hi_black` for black in `.m256` and `.truecolor`.
+    pub const Color = if (c.TB_OPT_ATTR_W >= 32) union(enum) {
+        default,
+        black,
+        red,
+        green,
+        yellow,
+        blue,
+        magenta,
+        cyan,
+        white,
+        hi_black,
+        indexed: u8,
+        rgb: u24,
+    } else union(enum) {
+        default,
+        black,
+        red,
+        green,
+        yellow,
+        blue,
+        magenta,
+        cyan,
+        white,
+        hi_black,
+        indexed: u8,
+    };
+
+    pub const Style = if (c.TB_OPT_ATTR_W == 64) enum(c.uintattr_t) {
         bold = c.TB_BOLD,
         underline = c.TB_UNDERLINE,
         reverse = c.TB_REVERSE,
         italic = c.TB_ITALIC,
         blink = c.TB_BLINK,
-        hi_black = c.TB_HI_BLACK,
         bright = c.TB_BRIGHT,
         dim = c.TB_DIM,
         strikeout = c.TB_STRIKEOUT,
@@ -127,42 +147,58 @@ pub const AttributeSet = struct {
         overline = c.TB_OVERLINE,
         invisible = c.TB_INVISIBLE,
     } else enum(c.uintattr_t) {
-        default = c.TB_DEFAULT,
-        black = c.TB_BLACK,
-        red = c.TB_RED,
-        green = c.TB_GREEN,
-        yellow = c.TB_YELLOW,
-        blue = c.TB_BLUE,
-        magenta = c.TB_MAGENTA,
-        cyan = c.TB_CYAN,
-        white = c.TB_WHITE,
         bold = c.TB_BOLD,
         underline = c.TB_UNDERLINE,
         reverse = c.TB_REVERSE,
         italic = c.TB_ITALIC,
         blink = c.TB_BLINK,
-        hi_black = c.TB_HI_BLACK,
         bright = c.TB_BRIGHT,
         dim = c.TB_DIM,
     };
 
-    back: c.uintattr_t,
+    /// Style flags for the configured attribute width.
+    pub const StyleOptions = std.enums.EnumFieldStruct(Style, bool, false);
 
-    pub fn init(attr: Attribute) AttributeSet {
-        return .{ .back = @backingInt(attr) };
+    back: c.uintattr_t = c.TB_DEFAULT,
+
+    pub fn init(color: Color, styles: StyleOptions) AttributeSet {
+        var attrs = initRaw(switch (color) {
+            .default => c.TB_DEFAULT,
+            .black => c.TB_BLACK,
+            .red => c.TB_RED,
+            .green => c.TB_GREEN,
+            .yellow => c.TB_YELLOW,
+            .blue => c.TB_BLUE,
+            .magenta => c.TB_MAGENTA,
+            .cyan => c.TB_CYAN,
+            .white => c.TB_WHITE,
+            .hi_black => c.TB_HI_BLACK,
+            inline else => |value| if (value == 0) c.TB_HI_BLACK else value,
+        });
+        inline for (@typeInfo(Style).@"enum".field_names) |name| {
+            if (@field(styles, name)) {
+                attrs = attrs.addStyle(@field(Style, name));
+            }
+        }
+        return attrs;
     }
 
     pub fn initRaw(raw: c.uintattr_t) AttributeSet {
         return .{ .back = raw };
     }
 
-    pub fn add(self: AttributeSet, attr: Attribute) AttributeSet {
-        return .{ .back = self.back | @backingInt(attr) };
+    pub fn addStyle(self: AttributeSet, style: Style) AttributeSet {
+        return self.addRaw(@backingInt(style));
     }
 
     pub fn addRaw(self: AttributeSet, raw: c.uintattr_t) AttributeSet {
         return .{ .back = self.back | raw };
     }
+};
+
+pub const Attributes = struct {
+    fg: AttributeSet = .{},
+    bg: AttributeSet = .{},
 };
 
 pub const EventType = enum {
@@ -394,8 +430,8 @@ pub fn clear() !void {
     }
 }
 
-pub fn setClearAttrs(fg: AttributeSet, bg: AttributeSet) !void {
-    const rv = c.tb_set_clear_attrs(fg.back, bg.back);
+pub fn setClearAttrs(attrs: Attributes) !void {
+    const rv = c.tb_set_clear_attrs(attrs.fg.back, attrs.bg.back);
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
@@ -443,16 +479,16 @@ pub fn getCell(x: u31, y: u31, buffer: CellBuffer) !*const Cell {
     return cell;
 }
 
-pub fn setCell(x: u31, y: u31, ch: u21, fg: AttributeSet, bg: AttributeSet) !void {
-    const rv = c.tb_set_cell(x, y, ch, fg.back, bg.back);
+pub fn setCell(x: u31, y: u31, ch: u21, attrs: Attributes) !void {
+    const rv = c.tb_set_cell(x, y, ch, attrs.fg.back, attrs.bg.back);
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn setCellEX(x: u31, y: u31, ch: []u32, fg: AttributeSet, bg: AttributeSet) !void {
+pub fn setCellEX(x: u31, y: u31, ch: []u32, attrs: Attributes) !void {
     if (ch.len == 0) return error.EmptyCodepoints;
-    const rv = c.tb_set_cell_ex(x, y, ch.ptr, ch.len, fg.back, bg.back);
+    const rv = c.tb_set_cell_ex(x, y, ch.ptr, ch.len, attrs.fg.back, attrs.bg.back);
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
@@ -537,9 +573,9 @@ pub fn getFDs() !struct { tty_fd: c_int, resize_fd: c_int } {
     };
 }
 
-pub fn print(x: u31, y: u31, fg: AttributeSet, bg: AttributeSet, str: [:0]const u8) !usize {
+pub fn print(x: u31, y: u31, attrs: Attributes, str: [:0]const u8) !usize {
     var w: usize = undefined;
-    const rv = c.tb_print_ex(x, y, fg.back, bg.back, &w, str);
+    const rv = c.tb_print_ex(x, y, attrs.fg.back, attrs.bg.back, &w, str);
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
@@ -549,14 +585,13 @@ pub fn print(x: u31, y: u31, fg: AttributeSet, bg: AttributeSet, str: [:0]const 
 pub fn printf(
     x: u31,
     y: u31,
-    fg: AttributeSet,
-    bg: AttributeSet,
+    attrs: Attributes,
     comptime fmt: []const u8,
     args: anytype,
 ) !usize {
     var buf: [c.TB_OPT_PRINTF_BUF]u8 = undefined;
     const str = try std.mem.printSentinel(&buf, fmt, args, 0);
-    return try print(x, y, fg, bg, str);
+    return try print(x, y, attrs, str);
 }
 
 pub fn send(buf: []const u8) !void {

@@ -26,24 +26,21 @@ Building for musl targets requires GNU `patch`.
 
 ```zig
 const tb = @import("termbox2");
-const Attr = tb.AttributeSet;
 
 pub fn main() !void {
     try tb.init();
     defer tb.shutdown() catch {};
 
-    const fg = Attr.init(.default);
-    const bg = Attr.init(.default);
-
-    _ = try tb.print(0, 0, Attr.init(.red).add(.bold), bg, "hello world!");
-    _ = try tb.printf(0, 1, fg, Attr.init(.green), "width = {}, height = {}", .{
+    _ = try tb.print(0, 0, .{}, "hello world!");
+    const bold_red: tb.Attributes = .{ .fg = .init(.red, .{ .bold = true }) };
+    _ = try tb.printf(0, 1, bold_red, "width = {}, height = {}", .{
         try tb.width(),
         try tb.height(),
     });
     try tb.present();
 
     const event = try tb.pollEvent();
-    _ = try tb.printf(0, 2, fg, Attr.init(.blue), "event type = {s}", .{@tagName(event)});
+    _ = try tb.printf(0, 2, .{ .bg = .init(.blue, .{}) }, "event type = {s}", .{@tagName(event)});
     try tb.present();
 
     _ = try tb.pollEvent();
