@@ -201,84 +201,102 @@ pub const Attributes = struct {
     bg: AttributeSet = .{},
 };
 
+pub const KeyEvent = struct {
+    codepoint: u21,
+    mods: KeyModifiers = .{},
+
+    pub fn matches(self: KeyEvent, codepoint: u21, mods: KeyModifiers) bool {
+        return self.codepoint == codepoint and std.meta.eql(self.mods, mods);
+    }
+
+    fn fromTB(event: *const c.tb_event) KeyEvent {
+        const keyboard_mask: u8 = c.TB_MOD_ALT | c.TB_MOD_CTRL | c.TB_MOD_SHIFT;
+        var mods: KeyModifiers = @bitCast(event.mod & keyboard_mask);
+        if (event.ch != 0) {
+            const replacement = std.unicode.replacement_character;
+            const ch = std.math.cast(u21, event.ch) orelse replacement;
+            const codepoint = if (std.unicode.utf8ValidCodepoint(ch)) ch else replacement;
+            return .{ .codepoint = codepoint, .mods = mods };
+        }
+
+        const codepoint: u21 = switch (event.key) {
+            0x00, 0x01...0x07, 0x0a...0x0c, 0x0e...0x1a, 0x1c...0x1f => control: {
+                mods.ctrl = true;
+                break :control switch (event.key) {
+                    0x00 => '@',
+                    0x1c...0x1f => @as(u21, event.key) + 0x40,
+                    else => @as(u21, event.key) + 0x60,
+                };
+            },
+            c.TB_KEY_BACKSPACE,
+            c.TB_KEY_BACKSPACE2,
+            c.TB_KEY_TAB,
+            c.TB_KEY_ENTER,
+            c.TB_KEY_ESC,
+            => named: {
+                mods.ctrl = false;
+                break :named if (event.key == c.TB_KEY_BACKSPACE2)
+                    Key.backspace
+                else
+                    Key.named_key_offset + @as(u21, event.key);
+            },
+            c.TB_KEY_SPACE => ' ',
+            c.TB_KEY_BACK_TAB => back_tab: {
+                mods.shift = true;
+                break :back_tab Key.tab;
+            },
+            else => Key.named_key_offset + @as(u21, event.key),
+        };
+        return .{ .codepoint = codepoint, .mods = mods };
+    }
+};
+
+pub const KeyModifiers = packed struct(u8) {
+    alt: bool = false,
+    ctrl: bool = false,
+    shift: bool = false,
+    _padding: u5 = 0,
+};
+
+pub const Key = struct {
+    const named_key_offset: u21 = 0x110000;
+
+    pub const backspace: u21 = named_key_offset + c.TB_KEY_BACKSPACE;
+    pub const tab: u21 = named_key_offset + c.TB_KEY_TAB;
+    pub const enter: u21 = named_key_offset + c.TB_KEY_ENTER;
+    pub const escape: u21 = named_key_offset + c.TB_KEY_ESC;
+    pub const f1: u21 = named_key_offset + c.TB_KEY_F1;
+    pub const f2: u21 = named_key_offset + c.TB_KEY_F2;
+    pub const f3: u21 = named_key_offset + c.TB_KEY_F3;
+    pub const f4: u21 = named_key_offset + c.TB_KEY_F4;
+    pub const f5: u21 = named_key_offset + c.TB_KEY_F5;
+    pub const f6: u21 = named_key_offset + c.TB_KEY_F6;
+    pub const f7: u21 = named_key_offset + c.TB_KEY_F7;
+    pub const f8: u21 = named_key_offset + c.TB_KEY_F8;
+    pub const f9: u21 = named_key_offset + c.TB_KEY_F9;
+    pub const f10: u21 = named_key_offset + c.TB_KEY_F10;
+    pub const f11: u21 = named_key_offset + c.TB_KEY_F11;
+    pub const f12: u21 = named_key_offset + c.TB_KEY_F12;
+    pub const insert: u21 = named_key_offset + c.TB_KEY_INSERT;
+    pub const delete: u21 = named_key_offset + c.TB_KEY_DELETE;
+    pub const home: u21 = named_key_offset + c.TB_KEY_HOME;
+    pub const end: u21 = named_key_offset + c.TB_KEY_END;
+    pub const page_up: u21 = named_key_offset + c.TB_KEY_PGUP;
+    pub const page_down: u21 = named_key_offset + c.TB_KEY_PGDN;
+    pub const up: u21 = named_key_offset + c.TB_KEY_ARROW_UP;
+    pub const down: u21 = named_key_offset + c.TB_KEY_ARROW_DOWN;
+    pub const left: u21 = named_key_offset + c.TB_KEY_ARROW_LEFT;
+    pub const right: u21 = named_key_offset + c.TB_KEY_ARROW_RIGHT;
+};
+
 pub const EventType = enum {
     key,
-    char,
     resize,
     mouse,
 };
 
 pub const Event = union(EventType) {
-    pub const Key = enum(u16) {
-        none = 0,
-        // ctrl_tilde = c.TB_KEY_CTRL_TILDE,
-        // ctrl_2 = c.TB_KEY_CTRL_2,
-        ctrl_a = c.TB_KEY_CTRL_A,
-        ctrl_b = c.TB_KEY_CTRL_B,
-        ctrl_c = c.TB_KEY_CTRL_C,
-        ctrl_d = c.TB_KEY_CTRL_D,
-        ctrl_e = c.TB_KEY_CTRL_E,
-        ctrl_f = c.TB_KEY_CTRL_F,
-        ctrl_g = c.TB_KEY_CTRL_G,
-        backspace = c.TB_KEY_BACKSPACE,
-        // ctrl_h = c.TB_KEY_CTRL_H,
-        tab = c.TB_KEY_TAB,
-        // ctrl_i = c.TB_KEY_CTRL_I,
-        ctrl_j = c.TB_KEY_CTRL_J,
-        ctrl_k = c.TB_KEY_CTRL_K,
-        ctrl_l = c.TB_KEY_CTRL_L,
-        enter = c.TB_KEY_ENTER,
-        // ctrl_m = c.TB_KEY_CTRL_M,
-        ctrl_n = c.TB_KEY_CTRL_N,
-        ctrl_o = c.TB_KEY_CTRL_O,
-        ctrl_p = c.TB_KEY_CTRL_P,
-        ctrl_q = c.TB_KEY_CTRL_Q,
-        ctrl_r = c.TB_KEY_CTRL_R,
-        ctrl_s = c.TB_KEY_CTRL_S,
-        ctrl_t = c.TB_KEY_CTRL_T,
-        ctrl_u = c.TB_KEY_CTRL_U,
-        ctrl_v = c.TB_KEY_CTRL_V,
-        ctrl_w = c.TB_KEY_CTRL_W,
-        ctrl_x = c.TB_KEY_CTRL_X,
-        ctrl_y = c.TB_KEY_CTRL_Y,
-        ctrl_z = c.TB_KEY_CTRL_Z,
-        esc = c.TB_KEY_ESC,
-        // ctrl_lsq_bracket = c.TB_KEY_CTRL_LSQ_BRACKET,
-        // ctrl_3 = c.TB_KEY_CTRL_3,
-        ctrl_4 = c.TB_KEY_CTRL_4,
-        // ctrl_backslash = c.TB_KEY_CTRL_BACKSLASH,
-        ctrl_5 = c.TB_KEY_CTRL_5,
-        // ctrl_rsq_bracket = c.TB_KEY_CTRL_RSQ_BRACKET,
-        ctrl_6 = c.TB_KEY_CTRL_6,
-        ctrl_7 = c.TB_KEY_CTRL_7,
-        // ctrl_slash = c.TB_KEY_CTRL_SLASH,
-        // ctrl_underscore = c.TB_KEY_CTRL_UNDERSCORE,
-        space = c.TB_KEY_SPACE,
-        backspace2 = c.TB_KEY_BACKSPACE2,
-        // ctrl_8 = c.TB_KEY_CTRL_8,
-        f1 = c.TB_KEY_F1,
-        f2 = c.TB_KEY_F2,
-        f3 = c.TB_KEY_F3,
-        f4 = c.TB_KEY_F4,
-        f5 = c.TB_KEY_F5,
-        f6 = c.TB_KEY_F6,
-        f7 = c.TB_KEY_F7,
-        f8 = c.TB_KEY_F8,
-        f9 = c.TB_KEY_F9,
-        f10 = c.TB_KEY_F10,
-        f11 = c.TB_KEY_F11,
-        f12 = c.TB_KEY_F12,
-        insert = c.TB_KEY_INSERT,
-        delete = c.TB_KEY_DELETE,
-        home = c.TB_KEY_HOME,
-        end = c.TB_KEY_END,
-        pgup = c.TB_KEY_PGUP,
-        pgdn = c.TB_KEY_PGDN,
-        arrow_up = c.TB_KEY_ARROW_UP,
-        arrow_down = c.TB_KEY_ARROW_DOWN,
-        arrow_left = c.TB_KEY_ARROW_LEFT,
-        arrow_right = c.TB_KEY_ARROW_RIGHT,
-        back_tab = c.TB_KEY_BACK_TAB,
+    pub const MouseKey = enum(u16) {
         mouse_left = c.TB_KEY_MOUSE_LEFT,
         mouse_right = c.TB_KEY_MOUSE_RIGHT,
         mouse_middle = c.TB_KEY_MOUSE_MIDDLE,
@@ -307,46 +325,21 @@ pub const Event = union(EventType) {
         }
     };
 
-    key: struct {
-        key: Key,
-        mod: Mod,
-    },
-    char: struct {
-        codepoint: u21,
-        mod: Mod,
-    },
+    key: KeyEvent,
     resize: struct {
         w: i32,
         h: i32,
     },
     mouse: struct {
-        key: Key,
+        key: MouseKey,
         mod: Mod,
         x: i32,
         y: i32,
     },
 
-    fn fromTB(tb_event: *c.tb_event) Event {
+    fn fromTB(tb_event: *const c.tb_event) Event {
         switch (tb_event.type) {
-            c.TB_EVENT_KEY => {
-                if (tb_event.ch != 0) {
-                    const replacement_char = std.unicode.replacement_character;
-                    const ch = std.math.cast(u21, tb_event.ch) orelse replacement_char;
-                    return .{
-                        .char = .{
-                            .codepoint = if (std.unicode.utf8ValidCodepoint(ch)) ch else replacement_char,
-                            .mod = .{ .back = tb_event.mod },
-                        },
-                    };
-                }
-
-                return .{
-                    .key = .{
-                        .key = @fromBackingInt(@intCast(tb_event.key)),
-                        .mod = .{ .back = tb_event.mod },
-                    },
-                };
-            },
+            c.TB_EVENT_KEY => return .{ .key = KeyEvent.fromTB(tb_event) },
             c.TB_EVENT_RESIZE => {
                 return .{
                     .resize = .{
