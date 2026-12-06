@@ -1,6 +1,6 @@
 .{
     .name = .termbox2_zig,
-    .version = "0.0.1",
+    .version = "0.1.0",
     .minimum_zig_version = "0.17.0",
     .fingerprint = 0x5ccb5c2f9014ec7f,
     .dependencies = .{
