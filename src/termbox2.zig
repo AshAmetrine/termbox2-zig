@@ -1,21 +1,5 @@
 const std = @import("std");
-const opts = @import("build_options");
-const c = @cImport({
-    @cDefine("TB_IMPL", {});
-    if (opts.attr_w != 0) {
-        @cDefine("TB_OPT_ATTR_W", std.fmt.comptimePrint("{}", .{opts.attr_w}));
-    }
-    if (opts.egc) {
-        @cDefine("TB_OPT_EGC", {});
-    }
-    if (opts.printf_buf != 0) {
-        @cDefine("TB_OPT_PRINTF_BUF", std.fmt.comptimePrint("{}", .{opts.printf_buf}));
-    }
-    if (opts.read_buf != 0) {
-        @cDefine("TB_OPT_READ_BUF", std.fmt.comptimePrint("{}", .{opts.read_buf}));
-    }
-    @cInclude("termbox2.h");
-});
+const c = @import("termbox2-c");
 
 pub const TermboxError = error{
     Ok,
@@ -100,22 +84,19 @@ fn errorToTB(err: TermboxError) c_int {
     };
 }
 
-pub const InputMode = enum(u8) {
-    current = c.TB_INPUT_CURRENT,
-    esc = c.TB_INPUT_ESC,
-    alt = c.TB_INPUT_ALT,
-    mouse = c.TB_INPUT_MOUSE,
+pub const InputMode = packed struct {
+    keyboard: enum(u2) { esc = 1, alt = 2 } = .esc,
+    mouse: bool = false,
+    _padding: u5 = 0,
 };
 
 pub const OutputMode = if (c.TB_OPT_ATTR_W >= 32) enum(u8) {
-    current = c.TB_OUTPUT_CURRENT,
     normal = c.TB_OUTPUT_NORMAL,
     m256 = c.TB_OUTPUT_256,
     m216 = c.TB_OUTPUT_216,
     grayscale = c.TB_OUTPUT_GRAYSCALE,
     truecolor = c.TB_OUTPUT_TRUECOLOR,
 } else enum(u8) {
-    current = c.TB_OUTPUT_CURRENT,
     normal = c.TB_OUTPUT_NORMAL,
     m256 = c.TB_OUTPUT_256,
     m216 = c.TB_OUTPUT_216,
@@ -168,7 +149,7 @@ pub const AttributeSet = struct {
     back: c.uintattr_t,
 
     pub fn init(attr: Attribute) AttributeSet {
-        return .{ .back = @intFromEnum(attr) };
+        return .{ .back = @backingInt(attr) };
     }
 
     pub fn initRaw(raw: c.uintattr_t) AttributeSet {
@@ -176,7 +157,7 @@ pub const AttributeSet = struct {
     }
 
     pub fn add(self: AttributeSet, attr: Attribute) AttributeSet {
-        return .{ .back = self.back | @intFromEnum(attr) };
+        return .{ .back = self.back | @backingInt(attr) };
     }
 
     pub fn addRaw(self: AttributeSet, raw: c.uintattr_t) AttributeSet {
@@ -184,33 +165,14 @@ pub const AttributeSet = struct {
     }
 };
 
-pub const Event = struct {
-    pub const Kind = enum(u8) {
-        key = c.TB_EVENT_KEY,
-        resize = c.TB_EVENT_RESIZE,
-        mouse = c.TB_EVENT_MOUSE,
-    };
+pub const EventType = enum {
+    key,
+    char,
+    resize,
+    mouse,
+};
 
-    pub const Mod = struct {
-        pub const Kind = enum(u8) {
-            none = 0,
-            alt = c.TB_MOD_ALT,
-            ctrl = c.TB_MOD_CTRL,
-            shift = c.TB_MOD_SHIFT,
-            motion = c.TB_MOD_MOTION,
-        };
-
-        back: u8,
-
-        pub fn check(self: Mod, kinds: anytype) bool {
-            var val: u8 = 0;
-            inline for (kinds) |kind| {
-                val |= @intFromEnum(kind);
-            }
-            return self.back == val;
-        }
-    };
-
+pub const Event = union(EventType) {
     pub const Key = enum(u16) {
         none = 0,
         // ctrl_tilde = c.TB_KEY_CTRL_TILDE,
@@ -289,48 +251,88 @@ pub const Event = struct {
         mouse_wheel_down = c.TB_KEY_MOUSE_WHEEL_DOWN,
     };
 
-    kind: Kind,
-    mod: Mod,
-    key: Key,
-    ch: u32,
-    w: i32,
-    h: i32,
-    x: i32,
-    y: i32,
+    pub const Mod = struct {
+        pub const Kind = enum(u8) {
+            none = 0,
+            alt = c.TB_MOD_ALT,
+            ctrl = c.TB_MOD_CTRL,
+            shift = c.TB_MOD_SHIFT,
+            motion = c.TB_MOD_MOTION,
+        };
+
+        back: u8,
+
+        pub fn check(self: Mod, kinds: anytype) bool {
+            var val: u8 = 0;
+            inline for (kinds) |kind| {
+                val |= @backingInt(kind);
+            }
+            return self.back == val;
+        }
+    };
+
+    key: struct {
+        key: Key,
+        mod: Mod,
+    },
+    char: struct {
+        codepoint: u21,
+        mod: Mod,
+    },
+    resize: struct {
+        w: i32,
+        h: i32,
+    },
+    mouse: struct {
+        key: Key,
+        mod: Mod,
+        x: i32,
+        y: i32,
+    },
 
     fn fromTB(tb_event: *c.tb_event) Event {
-        return .{
-            .kind = @enumFromInt(tb_event.type),
-            .mod = .{ .back = tb_event.mod },
-            .key = @enumFromInt(tb_event.key),
-            .ch = tb_event.ch,
-            .w = tb_event.w,
-            .h = tb_event.h,
-            .x = tb_event.x,
-            .y = tb_event.y,
-        };
-    }
+        switch (tb_event.type) {
+            c.TB_EVENT_KEY => {
+                if (tb_event.ch != 0) {
+                    const replacement_char = std.unicode.replacement_character;
+                    const ch = std.math.cast(u21, tb_event.ch) orelse replacement_char;
+                    return .{
+                        .char = .{
+                            .codepoint = if (std.unicode.utf8ValidCodepoint(ch)) ch else replacement_char,
+                            .mod = .{ .back = tb_event.mod },
+                        },
+                    };
+                }
 
-    fn toTB(self: *Event) c.tb_event {
-        return c.tb_event{
-            .type = @intFromEnum(self.kind),
-            .mod = self.mod.back,
-            .key = @intFromEnum(self.key),
-            .ch = self.ch,
-            .w = self.w,
-            .h = self.h,
-            .x = self.x,
-            .y = self.y,
-        };
+                return .{
+                    .key = .{
+                        .key = @fromBackingInt(@intCast(tb_event.key)),
+                        .mod = .{ .back = tb_event.mod },
+                    },
+                };
+            },
+            c.TB_EVENT_RESIZE => {
+                return .{
+                    .resize = .{
+                        .w = tb_event.w,
+                        .h = tb_event.h,
+                    },
+                };
+            },
+            c.TB_EVENT_MOUSE => {
+                return .{
+                    .mouse = .{
+                        .key = @fromBackingInt(@intCast(tb_event.key)),
+                        .mod = .{ .back = tb_event.mod },
+                        .x = tb_event.x,
+                        .y = tb_event.y,
+                    },
+                };
+            },
+            else => unreachable,
+        }
     }
 };
-
-pub const FuncType = enum(u8) {
-    extract_pre = c.TB_FUNC_EXTRACT_PRE,
-    extract_post = c.TB_FUNC_EXTRACT_POST,
-};
-
-pub const Func = *const fn (*Event, *usize) void;
 
 pub const Cell = c.tb_cell;
 
@@ -427,57 +429,95 @@ pub fn hideCursor() !void {
     }
 }
 
-pub fn setCell(x: i32, y: i32, ch: u32, fg: AttributeSet, bg: AttributeSet) !void {
+const CellBuffer = enum(i32) {
+    front = 0,
+    back = 1,
+};
+
+pub fn getCell(x: u31, y: u31, buffer: CellBuffer) !*const Cell {
+    var cell: [*c]Cell = undefined;
+    const rv = c.tb_get_cell(x, y, @backingInt(buffer), &cell);
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
+    }
+    return cell;
+}
+
+pub fn setCell(x: u31, y: u31, ch: u21, fg: AttributeSet, bg: AttributeSet) !void {
     const rv = c.tb_set_cell(x, y, ch, fg.back, bg.back);
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn setCellEX(x: i32, y: i32, ch: []u32, fg: AttributeSet, bg: AttributeSet) !void {
+pub fn setCellEX(x: u31, y: u31, ch: []u32, fg: AttributeSet, bg: AttributeSet) !void {
+    if (ch.len == 0) return error.EmptyCodepoints;
     const rv = c.tb_set_cell_ex(x, y, ch.ptr, ch.len, fg.back, bg.back);
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn extendCell(x: i32, y: i32, ch: u32) !void {
+pub fn extendCell(x: u31, y: u31, ch: u21) !void {
     const rv = c.tb_extend_cell(x, y, ch);
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn setInputMode(modes: anytype) !void {
-    var val: u8 = 0;
-    inline for (modes) |mode| {
-        val |= @intFromEnum(mode);
-    }
-    const rv = c.tb_set_input_mode(val);
+pub fn setInputMode(mode: InputMode) !void {
+    const rv = c.tb_set_input_mode(@as(u8, @bitCast(mode)));
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
 pub fn setOutputMode(mode: OutputMode) !void {
-    const rv = c.tb_set_output_mode(@intFromEnum(mode));
+    const rv = c.tb_set_output_mode(@backingInt(mode));
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
 }
 
-pub fn peekEvent(timeout_ms: i32) !Event {
-    var tb_event: c.tb_event = undefined;
-    const rv = c.tb_peek_event(&tb_event, timeout_ms);
-    if (rv != c.TB_OK) {
+pub fn getOutputMode() !OutputMode {
+    const rv = c.tb_set_output_mode(c.TB_OUTPUT_CURRENT);
+    if (rv < 0) {
         return tbToError(rv);
     }
-    return Event.fromTB(&tb_event);
+    return @fromBackingInt(@intCast(rv));
+}
+
+pub fn peekEvent(io: std.Io, timeout_ms: u31) !?Event {
+    var tb_event: c.tb_event = undefined;
+    const end_ms = std.Io.Timestamp.now(io, .awake).toMilliseconds() + timeout_ms;
+    var wait_ms = timeout_ms;
+
+    while (true) {
+        const rv = c.tb_peek_event(&tb_event, wait_ms);
+        switch (rv) {
+            c.TB_OK => return Event.fromTB(&tb_event),
+            c.TB_ERR_NO_EVENT => return null,
+            c.TB_ERR_POLL => {
+                if (c.tb_last_errno() != @backingInt(std.posix.E.INTR)) {
+                    return tbToError(rv);
+                }
+            },
+            else => return tbToError(rv),
+        }
+
+        const now_ms = std.Io.Timestamp.now(io, .awake).toMilliseconds();
+        const remaining_ms = end_ms - now_ms;
+        if (remaining_ms <= 0) return null;
+        wait_ms = @intCast(remaining_ms);
+    }
 }
 
 pub fn pollEvent() !Event {
     var tb_event: c.tb_event = undefined;
     const rv = c.tb_poll_event(&tb_event);
+    if (rv == c.TB_ERR_POLL and c.tb_last_errno() == @backingInt(std.posix.E.INTR)) {
+        return pollEvent();
+    }
     if (rv != c.TB_OK) {
         return tbToError(rv);
     }
@@ -497,7 +537,7 @@ pub fn getFDs() !struct { tty_fd: c_int, resize_fd: c_int } {
     };
 }
 
-pub fn print(x: i32, y: i32, fg: AttributeSet, bg: AttributeSet, str: [:0]const u8) !usize {
+pub fn print(x: u31, y: u31, fg: AttributeSet, bg: AttributeSet, str: [:0]const u8) !usize {
     var w: usize = undefined;
     const rv = c.tb_print_ex(x, y, fg.back, bg.back, &w, str);
     if (rv != c.TB_OK) {
@@ -507,15 +547,15 @@ pub fn print(x: i32, y: i32, fg: AttributeSet, bg: AttributeSet, str: [:0]const 
 }
 
 pub fn printf(
-    x: i32,
-    y: i32,
+    x: u31,
+    y: u31,
     fg: AttributeSet,
     bg: AttributeSet,
     comptime fmt: []const u8,
     args: anytype,
 ) !usize {
     var buf: [c.TB_OPT_PRINTF_BUF]u8 = undefined;
-    const str = try std.fmt.bufPrintZ(&buf, fmt, args);
+    const str = try std.mem.printSentinel(&buf, fmt, args, 0);
     return try print(x, y, fg, bg, str);
 }
 
@@ -532,61 +572,8 @@ pub fn sendf(comptime fmt: []const u8, args: anytype) !void {
     return try send(raw);
 }
 
-var extract_pre_func: ?Func = null;
-var extract_post_func: ?Func = null;
-const Callback = *const fn (tb_event: [*c]c.tb_event, size: [*c]usize) callconv(.C) c_int;
-
-fn extract_pre_callback(tb_event: [*c]c.tb_event, size: [*c]usize) callconv(.C) c_int {
-    if (extract_pre_func) |func| {
-        var event: Event = undefined;
-        func(&event, size);
-        tb_event.* = event.toTB();
-    }
-    return c.TB_OK;
-}
-
-fn extract_post_callback(tb_event: [*c]c.tb_event, size: [*c]usize) callconv(.C) c_int {
-    if (extract_post_func) |func| {
-        var event: Event = undefined;
-        func(&event, size);
-        tb_event.* = event.toTB();
-    }
-    return c.TB_OK;
-}
-
-pub fn setFunc(func_type: FuncType, func: ?Func) !void {
-    switch (func_type) {
-        .extract_pre => extract_pre_func = func,
-        .extract_post => extract_post_func = func,
-    }
-    const rv = c.tb_set_func(@intFromEnum(func_type), if (func == null) null else switch (func_type) {
-        .extract_pre => extract_pre_callback,
-        .extract_post => extract_post_callback,
-    });
-    if (rv != c.TB_OK) {
-        return tbToError(rv);
-    }
-}
-
-pub fn utf8CharLength(ch: u8) i32 {
-    return c.tb_utf8_char_length(ch);
-}
-
-pub fn utf8CharToUnicode(ch: [*]const u8) !struct { ch: u32, len: i32 } {
-    var out: u32 = undefined;
-    const rv = c.tb_utf8_char_to_unicode(&out, ch);
-    if (rv < 0) {
-        return tbToError(rv);
-    }
-    return .{
-        .ch = out,
-        .len = rv,
-    };
-}
-
-pub fn utf8UnicodeToChar(out: [*]u8, ch: u32) i32 {
-    const rv = c.tb_utf8_unicode_to_char(out, ch);
-    return rv;
+pub fn wcwidth(codepoint: u21) i32 {
+    return c.tb_wcwidth(codepoint);
 }
 
 pub fn lastErrno() c_int {

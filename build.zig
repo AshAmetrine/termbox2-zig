@@ -1,55 +1,68 @@
 const std = @import("std");
+const Translator = @import("translate_c").Translator;
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const build_options = b.addOptions();
-    build_options.addOption(i32, "attr_w", b.option(i32, "attr_w", "integer width of fg and bg attributes") orelse 0);
-    build_options.addOption(bool, "egc", b.option(bool, "egc", "enable extended grapheme cluster support") orelse false);
-    build_options.addOption(usize, "printf_buf", b.option(usize, "printf_buf", "buffer size for printf operations") orelse 0);
-    build_options.addOption(usize, "read_buf", b.option(usize, "read_buf", "buffer size for tty reads") orelse 0);
+    const attr_width = b.option(i32, "attr_w", "integer width of fg and bg attributes");
+    const egc_support = b.option(bool, "egc", "enable extended grapheme cluster support");
+    const printf_buf = b.option(usize, "printf_buf", "buffer size for printf operations");
+    const read_buf = b.option(usize, "read_buf", "buffer size for tty reads");
 
-    const build_options_dep = build_options.createModule();
-    const termbox2 = b.addModule("termbox2", .{
-        .source_file = .{ .path = "src/termbox2.zig" },
-        .dependencies = &.{
-            .{ .name = "build_options", .module = build_options_dep },
-        },
-    });
-    _ = termbox2;
+    const termbox2_c_dep = b.dependency("termbox2", .{});
+    const upstream_header = termbox2_c_dep.path("termbox2.h");
+    const header = if (target.result.abi.isMusl()) patched: {
+        const patch = b.addSystemCommand(&.{ "patch", "-fo" });
+        const output = patch.addOutputFileArg("termbox2.h");
+        patch.addFileArg(upstream_header);
+        patch.addFileArg(b.path("patches/termbox2-musl.patch"));
+        break :patched output;
+    } else upstream_header;
 
-    const lib = b.addStaticLibrary(.{
-        .name = "termbox2-zig",
-        .root_source_file = .{ .path = "src/termbox2.zig" },
+    const translate_c = b.dependency("translate_c", .{});
+    const termbox_c: Translator = .init(translate_c, .{
+        .c_source_file = header,
         .target = target,
         .optimize = optimize,
     });
 
-    lib.addModule("build_options", build_options_dep);
-    lib.linkLibC();
-    lib.addIncludePath(.{ .path = "include" });
+    termbox_c.defineCMacro("TB_IMPL", null);
+    if (attr_width) |width| {
+        termbox_c.defineCMacro("TB_OPT_ATTR_W", b.fmt("{d}", .{width}));
+    }
+    if (egc_support orelse false) {
+        termbox_c.defineCMacro("TB_OPT_EGC", null);
+    }
+    if (printf_buf) |size| {
+        termbox_c.defineCMacro("TB_OPT_PRINTF_BUF", b.fmt("{d}", .{size}));
+    }
+    if (read_buf) |size| {
+        termbox_c.defineCMacro("TB_OPT_READ_BUF", b.fmt("{d}", .{size}));
+    }
+
+    const termbox2 = b.addModule("termbox2", .{
+        .root_source_file = b.path("src/termbox2.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "termbox2-c", .module = termbox_c.mod },
+        },
+    });
+
+    const lib = b.addLibrary(.{
+        .name = "termbox2-zig",
+        .root_module = termbox2,
+        .linkage = .static,
+    });
     b.installArtifact(lib);
 
     const main_tests = b.addTest(.{
-        .root_source_file = .{ .path = "src/termbox2.zig" },
-        .target = target,
-        .optimize = optimize,
+        .root_module = termbox2,
     });
 
-    main_tests.addModule("build_options", build_options_dep);
-    main_tests.linkLibC();
-    main_tests.addIncludePath(.{ .path = "include" });
     const run_main_tests = b.addRunArtifact(main_tests);
-
     const test_step = b.step("test", "Run library tests");
     test_step.dependOn(&run_main_tests.step);
-}
-
-pub fn addPaths(step: *std.build.CompileStep) void {
-    const include = comptime blk: {
-        const root_dir = std.fs.path.dirname(@src().file) orelse ".";
-        break :blk root_dir ++ "/include";
-    };
-    step.addIncludePath(.{ .path = include });
 }

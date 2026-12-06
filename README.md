@@ -1,49 +1,51 @@
 # termbox2-zig
 
-Zig bindings for [termbox2](https://github.com/termbox/termbox2).
+Zig 0.17 bindings for [Termbox2](https://github.com/termbox/termbox2) v2.7.0.
 
 ## Usage
-Add the project to your `build.zig.zon`, for example:
+
+Add the dependency with `zig fetch`:
+
+```sh
+zig fetch --save git+https://github.com/ashametrine/termbox2-zig
 ```
-.{
-    .name = "projectname",
-    .version = "0.0.0",
-    .dependencies = .{
-        .termbox2 = .{
-            .url = "https://git.sr.ht/~kolunmi/termbox2-zig/archive/<commit hash>.tar.gz",
-            .hash = "<hash>",
-        },
-    },
-}
-```
-Then modify your `build.zig`:
+
+In `build.zig`, configure the dependency and add the module to your executable:
+
 ```zig
-const termbox2 = b.dependency("termbox2", .{
+const termbox2 = b.dependency("termbox2_zig", .{
     .target = target,
     .optimize = optimize,
 });
-exe.linkLibrary(termbox2.artifact("termbox2-zig"));
-exe.addModule("termbox2", termbox2.module("termbox2"));
-@import("termbox2").addPaths(exe);
+exe.root_module.addImport("termbox2", termbox2.module("termbox2"));
 ```
 
+Building for musl targets requires GNU `patch`.
+
 ## Example
+
 ```zig
 const tb = @import("termbox2");
 const Attr = tb.AttributeSet;
 
 pub fn main() !void {
     try tb.init();
+    defer tb.shutdown() catch {};
 
-    _ = try tb.print(0, 0, Attr.init(.red).add(.bold), Attr.init(.default), "hello world!");
-    _ = try tb.printf(0, 1, Attr.init(.default), Attr.init(.green), "width = {}, height = {}", .{ try tb.width(), try tb.height() });
+    const fg = Attr.init(.default);
+    const bg = Attr.init(.default);
+
+    _ = try tb.print(0, 0, Attr.init(.red).add(.bold), bg, "hello world!");
+    _ = try tb.printf(0, 1, fg, Attr.init(.green), "width = {}, height = {}", .{
+        try tb.width(),
+        try tb.height(),
+    });
     try tb.present();
 
     const event = try tb.pollEvent();
-    _ = try tb.printf(0, 2, Attr.init(.default), Attr.init(.blue), "event type = {s}", .{@tagName(event.kind)});
+    _ = try tb.printf(0, 2, fg, Attr.init(.blue), "event type = {s}", .{@tagName(event)});
     try tb.present();
 
     _ = try tb.pollEvent();
-    try tb.shutdown();
 }
 ```
