@@ -327,34 +327,36 @@ pub const Event = union(EventType) {
 
     key: KeyEvent,
     resize: struct {
-        w: i32,
-        h: i32,
+        w: u31,
+        h: u31,
     },
     mouse: struct {
         key: MouseKey,
         mod: Mod,
-        x: i32,
-        y: i32,
+        x: u31,
+        y: u31,
     },
 
-    fn fromTB(tb_event: *const c.tb_event) Event {
+    fn fromTB(tb_event: *const c.tb_event) !Event {
         switch (tb_event.type) {
             c.TB_EVENT_KEY => return .{ .key = KeyEvent.fromTB(tb_event) },
             c.TB_EVENT_RESIZE => {
+                if (tb_event.w < 0 or tb_event.h < 0) return error.InvalidTerminalSize;
                 return .{
                     .resize = .{
-                        .w = tb_event.w,
-                        .h = tb_event.h,
+                        .w = @intCast(tb_event.w),
+                        .h = @intCast(tb_event.h),
                     },
                 };
             },
             c.TB_EVENT_MOUSE => {
+                if (tb_event.x < 0 or tb_event.y < 0) return error.InvalidMousePosition;
                 return .{
                     .mouse = .{
                         .key = @fromBackingInt(@intCast(tb_event.key)),
                         .mod = .{ .back = tb_event.mod },
-                        .x = tb_event.x,
-                        .y = tb_event.y,
+                        .x = @intCast(tb_event.x),
+                        .y = @intCast(tb_event.y),
                     },
                 };
             },
@@ -400,7 +402,7 @@ pub fn shutdown() !void {
     }
 }
 
-pub fn width() !i32 {
+pub fn width() !u31 {
     const w = c.tb_width();
     if (w < 0) {
         return tbToError(w);
@@ -408,7 +410,7 @@ pub fn width() !i32 {
     return @intCast(w);
 }
 
-pub fn height() !i32 {
+pub fn height() !u31 {
     const h = c.tb_height();
     if (h < 0) {
         return tbToError(h);
@@ -444,7 +446,7 @@ pub fn invalidate() !void {
     }
 }
 
-pub fn setCursor(cx: i32, cy: i32) !void {
+pub fn setCursor(cx: u31, cy: u31) !void {
     const rv = c.tb_set_cursor(cx, cy);
     if (rv != c.TB_OK) {
         return tbToError(rv);
@@ -524,7 +526,7 @@ pub fn peekEvent(io: std.Io, timeout_ms: u31) !?Event {
     while (true) {
         const rv = c.tb_peek_event(&tb_event, wait_ms);
         switch (rv) {
-            c.TB_OK => return Event.fromTB(&tb_event),
+            c.TB_OK => return try Event.fromTB(&tb_event),
             c.TB_ERR_NO_EVENT => return null,
             c.TB_ERR_POLL => {
                 if (c.tb_last_errno() != @backingInt(std.posix.E.INTR)) {
