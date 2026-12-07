@@ -39,10 +39,10 @@ pub fn main() !void {
     });
     try tb.present();
 
-    const event = try tb.pollEvent();
+    const event = try tb.Event.poll();
     _ = try tb.printf(0, 2, .{ .bg = .init(.blue, .{}) }, "event type = {s}", .{@tagName(event)});
     try tb.present();
 
-    _ = try tb.pollEvent();
+    _ = try tb.Event.poll();
 }
 ```

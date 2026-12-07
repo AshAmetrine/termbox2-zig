@@ -88,6 +88,13 @@ pub const InputMode = packed struct {
     keyboard: enum(u2) { esc = 1, alt = 2 } = .esc,
     mouse: bool = false,
     _padding: u5 = 0,
+
+    pub fn set(mode: InputMode) !void {
+        const rv = c.tb_set_input_mode(@as(u8, @bitCast(mode)));
+        if (rv != c.TB_OK) {
+            return tbToError(rv);
+        }
+    }
 };
 
 pub const OutputMode = if (c.TB_OPT_ATTR_W >= 32) enum(u8) {
@@ -96,206 +103,221 @@ pub const OutputMode = if (c.TB_OPT_ATTR_W >= 32) enum(u8) {
     m216 = c.TB_OUTPUT_216,
     grayscale = c.TB_OUTPUT_GRAYSCALE,
     truecolor = c.TB_OUTPUT_TRUECOLOR,
+
+    pub const set = setOutputMode;
+    pub const get = getOutputMode;
 } else enum(u8) {
     normal = c.TB_OUTPUT_NORMAL,
     m256 = c.TB_OUTPUT_256,
     m216 = c.TB_OUTPUT_216,
     grayscale = c.TB_OUTPUT_GRAYSCALE,
+
+    pub const set = setOutputMode;
+    pub const get = getOutputMode;
 };
 
-pub const AttributeSet = struct {
-    /// Use named colors in `.normal` mode, `.indexed` in `.m256`,
-    /// and `.rgb` in `.truecolor`. `.default` works in every mode.\
-    /// Use `.hi_black` for black in `.m256` and `.truecolor`.
-    pub const Color = if (c.TB_OPT_ATTR_W >= 32) union(enum) {
-        default,
-        black,
-        red,
-        green,
-        yellow,
-        blue,
-        magenta,
-        cyan,
-        white,
-        hi_black,
-        indexed: u8,
-        rgb: u24,
-    } else union(enum) {
-        default,
-        black,
-        red,
-        green,
-        yellow,
-        blue,
-        magenta,
-        cyan,
-        white,
-        hi_black,
-        indexed: u8,
-    };
-
-    pub const Style = if (c.TB_OPT_ATTR_W == 64) enum(c.uintattr_t) {
-        bold = c.TB_BOLD,
-        underline = c.TB_UNDERLINE,
-        reverse = c.TB_REVERSE,
-        italic = c.TB_ITALIC,
-        blink = c.TB_BLINK,
-        bright = c.TB_BRIGHT,
-        dim = c.TB_DIM,
-        strikeout = c.TB_STRIKEOUT,
-        underline_2 = c.TB_UNDERLINE_2,
-        overline = c.TB_OVERLINE,
-        invisible = c.TB_INVISIBLE,
-    } else enum(c.uintattr_t) {
-        bold = c.TB_BOLD,
-        underline = c.TB_UNDERLINE,
-        reverse = c.TB_REVERSE,
-        italic = c.TB_ITALIC,
-        blink = c.TB_BLINK,
-        bright = c.TB_BRIGHT,
-        dim = c.TB_DIM,
-    };
-
-    /// Style flags for the configured attribute width.
-    pub const StyleOptions = std.enums.EnumFieldStruct(Style, bool, false);
-
-    back: c.uintattr_t = c.TB_DEFAULT,
-
-    pub fn init(color: Color, styles: StyleOptions) AttributeSet {
-        var attrs = initRaw(switch (color) {
-            .default => c.TB_DEFAULT,
-            .black => c.TB_BLACK,
-            .red => c.TB_RED,
-            .green => c.TB_GREEN,
-            .yellow => c.TB_YELLOW,
-            .blue => c.TB_BLUE,
-            .magenta => c.TB_MAGENTA,
-            .cyan => c.TB_CYAN,
-            .white => c.TB_WHITE,
-            .hi_black => c.TB_HI_BLACK,
-            inline else => |value| if (value == 0) c.TB_HI_BLACK else value,
-        });
-        inline for (@typeInfo(Style).@"enum".field_names) |name| {
-            if (@field(styles, name)) {
-                attrs = attrs.addStyle(@field(Style, name));
-            }
-        }
-        return attrs;
+fn setOutputMode(mode: OutputMode) !void {
+    const rv = c.tb_set_output_mode(@backingInt(mode));
+    if (rv != c.TB_OK) {
+        return tbToError(rv);
     }
+}
 
-    pub fn initRaw(raw: c.uintattr_t) AttributeSet {
-        return .{ .back = raw };
+fn getOutputMode() !OutputMode {
+    const rv = c.tb_set_output_mode(c.TB_OUTPUT_CURRENT);
+    if (rv < 0) {
+        return tbToError(rv);
     }
-
-    pub fn addStyle(self: AttributeSet, style: Style) AttributeSet {
-        return self.addRaw(@backingInt(style));
-    }
-
-    pub fn addRaw(self: AttributeSet, raw: c.uintattr_t) AttributeSet {
-        return .{ .back = self.back | raw };
-    }
-};
+    return @fromBackingInt(@intCast(rv));
+}
 
 pub const Attributes = struct {
+    pub const AttributeSet = struct {
+        /// Use named colors in `.normal` mode, `.indexed` in `.m256`,
+        /// and `.rgb` in `.truecolor`. `.default` works in every mode.\
+        /// Use `.hi_black` for black in `.m256` and `.truecolor`.
+        pub const Color = if (c.TB_OPT_ATTR_W >= 32) union(enum) {
+            default,
+            black,
+            red,
+            green,
+            yellow,
+            blue,
+            magenta,
+            cyan,
+            white,
+            hi_black,
+            indexed: u8,
+            rgb: u24,
+        } else union(enum) {
+            default,
+            black,
+            red,
+            green,
+            yellow,
+            blue,
+            magenta,
+            cyan,
+            white,
+            hi_black,
+            indexed: u8,
+        };
+
+        pub const Style = if (c.TB_OPT_ATTR_W == 64) enum(c.uintattr_t) {
+            bold = c.TB_BOLD,
+            underline = c.TB_UNDERLINE,
+            reverse = c.TB_REVERSE,
+            italic = c.TB_ITALIC,
+            blink = c.TB_BLINK,
+            bright = c.TB_BRIGHT,
+            dim = c.TB_DIM,
+            strikeout = c.TB_STRIKEOUT,
+            underline_2 = c.TB_UNDERLINE_2,
+            overline = c.TB_OVERLINE,
+            invisible = c.TB_INVISIBLE,
+        } else enum(c.uintattr_t) {
+            bold = c.TB_BOLD,
+            underline = c.TB_UNDERLINE,
+            reverse = c.TB_REVERSE,
+            italic = c.TB_ITALIC,
+            blink = c.TB_BLINK,
+            bright = c.TB_BRIGHT,
+            dim = c.TB_DIM,
+        };
+
+        /// Style flags for the configured attribute width.
+        pub const StyleOptions = std.enums.EnumFieldStruct(Style, bool, false);
+
+        back: c.uintattr_t = c.TB_DEFAULT,
+
+        pub fn init(color: Color, styles: StyleOptions) AttributeSet {
+            var attrs = initRaw(switch (color) {
+                .default => c.TB_DEFAULT,
+                .black => c.TB_BLACK,
+                .red => c.TB_RED,
+                .green => c.TB_GREEN,
+                .yellow => c.TB_YELLOW,
+                .blue => c.TB_BLUE,
+                .magenta => c.TB_MAGENTA,
+                .cyan => c.TB_CYAN,
+                .white => c.TB_WHITE,
+                .hi_black => c.TB_HI_BLACK,
+                inline else => |value| if (value == 0) c.TB_HI_BLACK else value,
+            });
+            inline for (@typeInfo(Style).@"enum".field_names) |name| {
+                if (@field(styles, name)) {
+                    attrs = attrs.addStyle(@field(Style, name));
+                }
+            }
+            return attrs;
+        }
+
+        pub fn initRaw(raw: c.uintattr_t) AttributeSet {
+            return .{ .back = raw };
+        }
+
+        pub fn addStyle(self: AttributeSet, style: Style) AttributeSet {
+            return self.addRaw(@backingInt(style));
+        }
+
+        pub fn addRaw(self: AttributeSet, raw: c.uintattr_t) AttributeSet {
+            return .{ .back = self.back | raw };
+        }
+    };
+
     fg: AttributeSet = .{},
     bg: AttributeSet = .{},
 };
 
-pub const KeyEvent = struct {
-    codepoint: u21,
-    mods: KeyModifiers = .{},
+pub const Event = union(enum) {
+    pub const Type = std.meta.Tag(Event);
 
-    pub fn matches(self: KeyEvent, codepoint: u21, mods: KeyModifiers) bool {
-        return self.codepoint == codepoint and std.meta.eql(self.mods, mods);
-    }
+    pub const Key = struct {
+        pub const Modifiers = packed struct(u8) {
+            alt: bool = false,
+            ctrl: bool = false,
+            shift: bool = false,
+            _padding: u5 = 0,
+        };
 
-    fn fromTB(event: *const c.tb_event) KeyEvent {
-        const keyboard_mask: u8 = c.TB_MOD_ALT | c.TB_MOD_CTRL | c.TB_MOD_SHIFT;
-        var mods: KeyModifiers = @bitCast(event.mod & keyboard_mask);
-        if (event.ch != 0) {
-            const replacement = std.unicode.replacement_character;
-            const ch = std.math.cast(u21, event.ch) orelse replacement;
-            const codepoint = if (std.unicode.utf8ValidCodepoint(ch)) ch else replacement;
-            return .{ .codepoint = codepoint, .mods = mods };
+        const named_key_offset: u21 = 0x110000;
+
+        pub const backspace: u21 = named_key_offset + c.TB_KEY_BACKSPACE;
+        pub const tab: u21 = named_key_offset + c.TB_KEY_TAB;
+        pub const enter: u21 = named_key_offset + c.TB_KEY_ENTER;
+        pub const escape: u21 = named_key_offset + c.TB_KEY_ESC;
+        pub const f1: u21 = named_key_offset + c.TB_KEY_F1;
+        pub const f2: u21 = named_key_offset + c.TB_KEY_F2;
+        pub const f3: u21 = named_key_offset + c.TB_KEY_F3;
+        pub const f4: u21 = named_key_offset + c.TB_KEY_F4;
+        pub const f5: u21 = named_key_offset + c.TB_KEY_F5;
+        pub const f6: u21 = named_key_offset + c.TB_KEY_F6;
+        pub const f7: u21 = named_key_offset + c.TB_KEY_F7;
+        pub const f8: u21 = named_key_offset + c.TB_KEY_F8;
+        pub const f9: u21 = named_key_offset + c.TB_KEY_F9;
+        pub const f10: u21 = named_key_offset + c.TB_KEY_F10;
+        pub const f11: u21 = named_key_offset + c.TB_KEY_F11;
+        pub const f12: u21 = named_key_offset + c.TB_KEY_F12;
+        pub const insert: u21 = named_key_offset + c.TB_KEY_INSERT;
+        pub const delete: u21 = named_key_offset + c.TB_KEY_DELETE;
+        pub const home: u21 = named_key_offset + c.TB_KEY_HOME;
+        pub const end: u21 = named_key_offset + c.TB_KEY_END;
+        pub const page_up: u21 = named_key_offset + c.TB_KEY_PGUP;
+        pub const page_down: u21 = named_key_offset + c.TB_KEY_PGDN;
+        pub const up: u21 = named_key_offset + c.TB_KEY_ARROW_UP;
+        pub const down: u21 = named_key_offset + c.TB_KEY_ARROW_DOWN;
+        pub const left: u21 = named_key_offset + c.TB_KEY_ARROW_LEFT;
+        pub const right: u21 = named_key_offset + c.TB_KEY_ARROW_RIGHT;
+
+        codepoint: u21,
+        mods: Modifiers = .{},
+
+        pub fn matches(self: @This(), codepoint: u21, mods: Modifiers) bool {
+            return self.codepoint == codepoint and std.meta.eql(self.mods, mods);
         }
 
-        const codepoint: u21 = switch (event.key) {
-            0x00, 0x01...0x07, 0x0a...0x0c, 0x0e...0x1a, 0x1c...0x1f => control: {
-                mods.ctrl = true;
-                break :control switch (event.key) {
-                    0x00 => '@',
-                    0x1c...0x1f => @as(u21, event.key) + 0x40,
-                    else => @as(u21, event.key) + 0x60,
-                };
-            },
-            c.TB_KEY_BACKSPACE,
-            c.TB_KEY_BACKSPACE2,
-            c.TB_KEY_TAB,
-            c.TB_KEY_ENTER,
-            c.TB_KEY_ESC,
-            => named: {
-                mods.ctrl = false;
-                break :named if (event.key == c.TB_KEY_BACKSPACE2)
-                    Key.backspace
-                else
-                    Key.named_key_offset + @as(u21, event.key);
-            },
-            c.TB_KEY_SPACE => ' ',
-            c.TB_KEY_BACK_TAB => back_tab: {
-                mods.shift = true;
-                break :back_tab Key.tab;
-            },
-            else => Key.named_key_offset + @as(u21, event.key),
-        };
-        return .{ .codepoint = codepoint, .mods = mods };
-    }
-};
+        fn fromTB(event: *const c.tb_event) @This() {
+            const keyboard_mask: u8 = c.TB_MOD_ALT | c.TB_MOD_CTRL | c.TB_MOD_SHIFT;
+            var mods: Modifiers = @bitCast(event.mod & keyboard_mask);
+            if (event.ch != 0) {
+                const replacement = std.unicode.replacement_character;
+                const ch = std.math.cast(u21, event.ch) orelse replacement;
+                const codepoint = if (std.unicode.utf8ValidCodepoint(ch)) ch else replacement;
+                return .{ .codepoint = codepoint, .mods = mods };
+            }
 
-pub const KeyModifiers = packed struct(u8) {
-    alt: bool = false,
-    ctrl: bool = false,
-    shift: bool = false,
-    _padding: u5 = 0,
-};
+            const codepoint: u21 = switch (event.key) {
+                0x00, 0x01...0x07, 0x0a...0x0c, 0x0e...0x1a, 0x1c...0x1f => control: {
+                    mods.ctrl = true;
+                    break :control switch (event.key) {
+                        0x00 => '@',
+                        0x1c...0x1f => @as(u21, event.key) + 0x40,
+                        else => @as(u21, event.key) + 0x60,
+                    };
+                },
+                c.TB_KEY_BACKSPACE,
+                c.TB_KEY_BACKSPACE2,
+                c.TB_KEY_TAB,
+                c.TB_KEY_ENTER,
+                c.TB_KEY_ESC,
+                => named: {
+                    mods.ctrl = false;
+                    break :named if (event.key == c.TB_KEY_BACKSPACE2)
+                        backspace
+                    else
+                        named_key_offset + @as(u21, event.key);
+                },
+                c.TB_KEY_SPACE => ' ',
+                c.TB_KEY_BACK_TAB => back_tab: {
+                    mods.shift = true;
+                    break :back_tab tab;
+                },
+                else => named_key_offset + @as(u21, event.key),
+            };
+            return .{ .codepoint = codepoint, .mods = mods };
+        }
+    };
 
-pub const Key = struct {
-    const named_key_offset: u21 = 0x110000;
-
-    pub const backspace: u21 = named_key_offset + c.TB_KEY_BACKSPACE;
-    pub const tab: u21 = named_key_offset + c.TB_KEY_TAB;
-    pub const enter: u21 = named_key_offset + c.TB_KEY_ENTER;
-    pub const escape: u21 = named_key_offset + c.TB_KEY_ESC;
-    pub const f1: u21 = named_key_offset + c.TB_KEY_F1;
-    pub const f2: u21 = named_key_offset + c.TB_KEY_F2;
-    pub const f3: u21 = named_key_offset + c.TB_KEY_F3;
-    pub const f4: u21 = named_key_offset + c.TB_KEY_F4;
-    pub const f5: u21 = named_key_offset + c.TB_KEY_F5;
-    pub const f6: u21 = named_key_offset + c.TB_KEY_F6;
-    pub const f7: u21 = named_key_offset + c.TB_KEY_F7;
-    pub const f8: u21 = named_key_offset + c.TB_KEY_F8;
-    pub const f9: u21 = named_key_offset + c.TB_KEY_F9;
-    pub const f10: u21 = named_key_offset + c.TB_KEY_F10;
-    pub const f11: u21 = named_key_offset + c.TB_KEY_F11;
-    pub const f12: u21 = named_key_offset + c.TB_KEY_F12;
-    pub const insert: u21 = named_key_offset + c.TB_KEY_INSERT;
-    pub const delete: u21 = named_key_offset + c.TB_KEY_DELETE;
-    pub const home: u21 = named_key_offset + c.TB_KEY_HOME;
-    pub const end: u21 = named_key_offset + c.TB_KEY_END;
-    pub const page_up: u21 = named_key_offset + c.TB_KEY_PGUP;
-    pub const page_down: u21 = named_key_offset + c.TB_KEY_PGDN;
-    pub const up: u21 = named_key_offset + c.TB_KEY_ARROW_UP;
-    pub const down: u21 = named_key_offset + c.TB_KEY_ARROW_DOWN;
-    pub const left: u21 = named_key_offset + c.TB_KEY_ARROW_LEFT;
-    pub const right: u21 = named_key_offset + c.TB_KEY_ARROW_RIGHT;
-};
-
-pub const EventType = enum {
-    key,
-    resize,
-    mouse,
-};
-
-pub const Event = union(EventType) {
     pub const MouseKey = enum(u16) {
         mouse_left = c.TB_KEY_MOUSE_LEFT,
         mouse_right = c.TB_KEY_MOUSE_RIGHT,
@@ -325,7 +347,7 @@ pub const Event = union(EventType) {
         }
     };
 
-    key: KeyEvent,
+    key: Event.Key,
     resize: struct {
         w: u31,
         h: u31,
@@ -337,9 +359,46 @@ pub const Event = union(EventType) {
         y: u31,
     },
 
+    pub fn peek(io: std.Io, timeout_ms: u31) !?Event {
+        var tb_event: c.tb_event = undefined;
+        const end_ms = std.Io.Timestamp.now(io, .awake).toMilliseconds() + timeout_ms;
+        var wait_ms = timeout_ms;
+
+        while (true) {
+            const rv = c.tb_peek_event(&tb_event, wait_ms);
+            switch (rv) {
+                c.TB_OK => return try fromTB(&tb_event),
+                c.TB_ERR_NO_EVENT => return null,
+                c.TB_ERR_POLL => {
+                    if (c.tb_last_errno() != @backingInt(std.posix.E.INTR)) {
+                        return tbToError(rv);
+                    }
+                },
+                else => return tbToError(rv),
+            }
+
+            const now_ms = std.Io.Timestamp.now(io, .awake).toMilliseconds();
+            const remaining_ms = end_ms - now_ms;
+            if (remaining_ms <= 0) return null;
+            wait_ms = @intCast(remaining_ms);
+        }
+    }
+
+    pub fn poll() !Event {
+        var tb_event: c.tb_event = undefined;
+        const rv = c.tb_poll_event(&tb_event);
+        if (rv == c.TB_ERR_POLL and c.tb_last_errno() == @backingInt(std.posix.E.INTR)) {
+            return poll();
+        }
+        if (rv != c.TB_OK) {
+            return tbToError(rv);
+        }
+        return fromTB(&tb_event);
+    }
+
     fn fromTB(tb_event: *const c.tb_event) !Event {
         switch (tb_event.type) {
-            c.TB_EVENT_KEY => return .{ .key = KeyEvent.fromTB(tb_event) },
+            c.TB_EVENT_KEY => return .{ .key = Event.Key.fromTB(tb_event) },
             c.TB_EVENT_RESIZE => {
                 if (tb_event.w < 0 or tb_event.h < 0) return error.InvalidTerminalSize;
                 return .{
@@ -496,65 +555,6 @@ pub fn extendCell(x: u31, y: u31, ch: u21) !void {
     }
 }
 
-pub fn setInputMode(mode: InputMode) !void {
-    const rv = c.tb_set_input_mode(@as(u8, @bitCast(mode)));
-    if (rv != c.TB_OK) {
-        return tbToError(rv);
-    }
-}
-
-pub fn setOutputMode(mode: OutputMode) !void {
-    const rv = c.tb_set_output_mode(@backingInt(mode));
-    if (rv != c.TB_OK) {
-        return tbToError(rv);
-    }
-}
-
-pub fn getOutputMode() !OutputMode {
-    const rv = c.tb_set_output_mode(c.TB_OUTPUT_CURRENT);
-    if (rv < 0) {
-        return tbToError(rv);
-    }
-    return @fromBackingInt(@intCast(rv));
-}
-
-pub fn peekEvent(io: std.Io, timeout_ms: u31) !?Event {
-    var tb_event: c.tb_event = undefined;
-    const end_ms = std.Io.Timestamp.now(io, .awake).toMilliseconds() + timeout_ms;
-    var wait_ms = timeout_ms;
-
-    while (true) {
-        const rv = c.tb_peek_event(&tb_event, wait_ms);
-        switch (rv) {
-            c.TB_OK => return try Event.fromTB(&tb_event),
-            c.TB_ERR_NO_EVENT => return null,
-            c.TB_ERR_POLL => {
-                if (c.tb_last_errno() != @backingInt(std.posix.E.INTR)) {
-                    return tbToError(rv);
-                }
-            },
-            else => return tbToError(rv),
-        }
-
-        const now_ms = std.Io.Timestamp.now(io, .awake).toMilliseconds();
-        const remaining_ms = end_ms - now_ms;
-        if (remaining_ms <= 0) return null;
-        wait_ms = @intCast(remaining_ms);
-    }
-}
-
-pub fn pollEvent() !Event {
-    var tb_event: c.tb_event = undefined;
-    const rv = c.tb_poll_event(&tb_event);
-    if (rv == c.TB_ERR_POLL and c.tb_last_errno() == @backingInt(std.posix.E.INTR)) {
-        return pollEvent();
-    }
-    if (rv != c.TB_OK) {
-        return tbToError(rv);
-    }
-    return Event.fromTB(&tb_event);
-}
-
 pub fn getFDs() !struct { tty_fd: c_int, resize_fd: c_int } {
     var tty_fd: c_int = undefined;
     var resize_fd: c_int = undefined;
@@ -650,5 +650,8 @@ pub fn version() [*:0]const u8 {
 test "require" {
     comptime {
         std.testing.refAllDecls(@This());
+        std.testing.refAllDecls(Event);
+        std.testing.refAllDecls(InputMode);
+        std.testing.refAllDecls(OutputMode);
     }
 }
