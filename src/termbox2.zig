@@ -617,16 +617,6 @@ pub fn strError(err: TermboxError) [*:0]const u8 {
     return rv;
 }
 
-pub fn cellBuffer() !?[]Cell {
-    const rv = c.tb_cell_buffer();
-    if (rv == null) {
-        return null;
-    }
-    const len: usize = @intCast(try width() * try height());
-    const slice = rv[0..len];
-    return slice;
-}
-
 pub fn hasTruecolor() bool {
     const rv = c.tb_has_truecolor();
     return if (rv == 0) false else true;
