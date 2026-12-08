@@ -369,6 +369,8 @@ pub const Event = union(enum) {
             switch (rv) {
                 c.TB_OK => return try fromTB(&tb_event),
                 c.TB_ERR_NO_EVENT => return null,
+                // Termbox2 2.7 reports partial UTF-8 as TB_ERR.
+                c.TB_ERR, c.TB_ERR_NEED_MORE => {},
                 c.TB_ERR_POLL => {
                     if (c.tb_last_errno() != @backingInt(std.posix.E.INTR)) {
                         return tbToError(rv);
