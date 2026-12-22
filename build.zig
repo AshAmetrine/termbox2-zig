@@ -12,13 +12,21 @@ pub fn build(b: *std.Build) void {
 
     const termbox2_c_dep = b.dependency("termbox2", .{});
     const upstream_header = termbox2_c_dep.path("termbox2.h");
+    // translate-c cannot translate FreeBSD's fortified libc wrappers.
+    const disable_fortify = target.result.os.tag == .freebsd and optimize == .safe;
     const header = if (target.result.abi.isMusl()) patched: {
         const patch = b.addSystemCommand(&.{ "patch", "-fo" });
         const output = patch.addOutputFileArg("termbox2.h");
         patch.addFileArg(upstream_header);
         patch.addFileArg(b.path("patches/termbox2-musl.patch"));
         break :patched output;
-    } else upstream_header;
+    } else if (disable_fortify)
+        b.addWriteFiles().add("termbox2-freebsd.h",
+            \\#undef _FORTIFY_SOURCE
+            \\#include <termbox2.h>
+        )
+    else
+        upstream_header;
 
     const translate_c = b.dependency("translate_c", .{});
     const termbox_c: Translator = .init(translate_c, .{
@@ -26,6 +34,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    if (disable_fortify) termbox_c.addIncludePath(termbox2_c_dep.path(""));
 
     termbox_c.defineCMacro("TB_IMPL", null);
     if (attr_width) |width| {
